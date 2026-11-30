@@ -389,7 +389,7 @@ export default function QuotationsPage() {
   }, [navigate])
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div className="min-w-0">
           <h1 className="text-xl sm:text-2xl font-bold text-foreground">Quotations</h1>
@@ -407,9 +407,9 @@ export default function QuotationsPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
         <Card>
-          <CardContent className="p-3 flex items-center gap-2.5">
+          <CardContent className="p-2.5 sm:p-3 flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
               <Clock className="w-4 h-4 text-primary" />
             </div>
@@ -420,7 +420,7 @@ export default function QuotationsPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-3 flex items-center gap-2.5">
+          <CardContent className="p-2.5 sm:p-3 flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-muted flex items-center justify-center shrink-0">
               <FileText className="w-4 h-4 text-muted-foreground" />
             </div>
@@ -431,7 +431,7 @@ export default function QuotationsPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-3 flex items-center gap-2.5">
+          <CardContent className="p-2.5 sm:p-3 flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-blue-500/10 flex items-center justify-center shrink-0">
               <Send className="w-4 h-4 text-blue-600" />
             </div>
@@ -442,7 +442,7 @@ export default function QuotationsPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-3 flex items-center gap-2.5">
+          <CardContent className="p-2.5 sm:p-3 flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-green-500/10 flex items-center justify-center shrink-0">
               <CheckCircle2 className="w-4 h-4 text-green-600" />
             </div>
@@ -457,20 +457,21 @@ export default function QuotationsPage() {
       <Card>
         <CardContent className="p-0">
           <TableToolbar
+            className="xl:flex-nowrap xl:overflow-x-auto xl:pb-0.5"
             search={searchInput}
             onSearchChange={setSearchInput}
             searchPlaceholder="Search quotations, customers, services…"
-            searchWrapperClassName="min-w-[12rem] flex-1 sm:flex-none lg:w-64 max-w-full"
+            searchWrapperClassName="min-w-0 w-full basis-full sm:basis-auto sm:w-auto sm:min-w-[11rem] sm:max-w-xs xl:min-w-[14rem] xl:flex-1 xl:max-w-md"
             hideSort
             hint={INLINE_EDIT_HINT}
             moreOptionsActiveCount={moreOptionsActiveCount}
             leading={(
-              <div className="flex flex-wrap items-center gap-2 min-w-0 w-full sm:w-auto">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0 xl:flex-nowrap">
                 <ThemeSelect
                   value={typeFilter}
                   onChange={(v) => { setTypeFilter(v as QuotationTypeFilter); setStatusFilter(''); setPage(1) }}
                   aria-label="Filter by type"
-                  wrapperClassName="w-full min-w-[9.5rem] sm:w-[10.5rem]"
+                  wrapperClassName="w-full min-w-[8.5rem] sm:w-[9.75rem] shrink-0"
                   triggerClassName="h-8 text-xs"
                   options={[
                     { value: 'all', label: 'All types' },
@@ -485,6 +486,7 @@ export default function QuotationsPage() {
                   onBusinessUnitChange={(id) => { setStoreFilter(id); setBranchFilter(''); setSalesAreaFilter(''); setPage(1) }}
                   onBranchChange={(id) => { setBranchFilter(id); setSalesAreaFilter(''); setPage(1) }}
                   onSalesAreaChange={(id) => { setSalesAreaFilter(id); setPage(1) }}
+                  itemClassName="w-full min-w-[8.25rem] sm:w-[9.25rem] shrink-0"
                 />
               </div>
             )}
@@ -570,13 +572,13 @@ export default function QuotationsPage() {
             <tbody className="divide-y divide-border">
               {isLoading ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center">
+                  <td colSpan={8} className="py-6 text-center">
                     <Loader2 className="w-6 h-6 animate-spin mx-auto text-muted-foreground" />
                   </td>
                 </tr>
               ) : displayRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-sm text-muted-foreground px-4">
+                  <td colSpan={8} className="py-6 text-center text-sm text-muted-foreground px-4">
                     {typeFilter === 'request'
                       ? 'No customer requests yet — enable quote requests on your services to receive them.'
                       : typeFilter === 'estimate'

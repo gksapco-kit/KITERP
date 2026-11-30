@@ -240,234 +240,267 @@ export default function Settings() {
     }
   }
 
-  return (
-    <div className="space-y-4">
+  const platformAdminLayout = isAdmin && usePlatformContact
+
+  const apiIntegrationsBlock = (
+    <div className="space-y-2.5">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
-        <p className="text-gray-600 mt-1">Manage your store settings</p>
+        <h2 className="text-base font-semibold text-gray-900 flex items-center gap-2">
+          <Key className="h-4 w-4 text-indigo-600" />
+          API Integrations
+        </h2>
+        <p className="text-sm text-gray-500 mt-0.5">
+          Platform-wide API keys used across all vendor stores.
+        </p>
+      </div>
+      <div className="rounded-lg border bg-indigo-50/30 p-3 space-y-2">
+        <div>
+          <p className="text-sm font-semibold text-gray-800">GSTINCheck API Key</p>
+          <p className="text-xs text-gray-500 mt-0.5">
+            Enables auto-fetch of party name &amp; address when a GSTIN is entered in any vendor store.{' '}
+            <a
+              href="https://gstincheck.co.in"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-indigo-600 hover:underline inline-flex items-center gap-0.5"
+            >
+              Get 20 free lookups
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <div className="relative flex-1 min-w-[200px]">
+            <Input
+              type={showKey ? 'text' : 'password'}
+              value={gstApiKey}
+              onChange={e => setGstApiKey(e.target.value)}
+              placeholder="Paste GSTINCheck API key here"
+              className="pr-10 font-mono text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => setShowKey(v => !v)}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+            >
+              {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleTestApiKey}
+            disabled={savingKey || !gstApiKey}
+            className="whitespace-nowrap"
+          >
+            {savingKey ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Test & Save'}
+          </Button>
+          <Button
+            size="sm"
+            onClick={handleSaveApiKey}
+            disabled={savingKey}
+            className="whitespace-nowrap"
+          >
+            {savingKey ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : (
+              <><Save className="w-3.5 h-3.5 mr-1" />Save</>
+            )}
+          </Button>
+        </div>
+        <div className="flex items-center gap-1.5 text-xs">
+          {gstApiKey ? (
+            <>
+              <span className="w-2 h-2 rounded-full bg-green-500 inline-block" />
+              <span className="text-green-700">Key configured — GSTIN lookups active for all vendors</span>
+            </>
+          ) : (
+            <>
+              <span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />
+              <span className="text-amber-700">No key — only offline PAN &amp; state extraction available</span>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+
+  const contactInformationBlock = (
+    <div className="space-y-2.5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-gray-900">Contact Information</h2>
+          {usePlatformContact && (
+            <p className="text-xs text-gray-500 mt-1">
+              Platform support contact (saved in admin settings). For a storefront site, also set contact under that
+              business in Business Accounts or vendor Settings.
+            </p>
+          )}
+        </div>
+        {!editingContact && (
+          <Button variant="outline" size="sm" className="shrink-0" onClick={() => setEditingContact(true)}>
+            Edit
+          </Button>
+        )}
+      </div>
+
+      {!editingContact ? (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
+          <dt className="text-gray-500">Email</dt>
+          <dd className="font-medium text-right sm:text-left">{displayContact.email || 'Not set'}</dd>
+          <dt className="text-gray-500">Phone</dt>
+          <dd className="font-medium text-right sm:text-left">
+            {displayContact.phone ? formatPhoneDisplay(displayContact.phone) : 'Not set'}
+          </dd>
+          <dt className="text-gray-500">Address</dt>
+          <dd className="font-medium text-right sm:text-left">{formatAddress(displayContact)}</dd>
+        </dl>
+      ) : (
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <Label htmlFor="contact-email">Email</Label>
+              <Input
+                id="contact-email"
+                type="email"
+                value={contactEmail}
+                onChange={(e) => setContactEmail(e.target.value)}
+                placeholder="business@example.com"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="contact-phone">Phone</Label>
+              <PhoneInput
+                id="contact-phone"
+                value={contactPhone}
+                onChange={setContactPhone}
+                defaultCountryIso="IN"
+                autoComplete="tel"
+                name="contact-phone"
+              />
+            </div>
+            <div className="space-y-1 sm:col-span-2">
+              <Label htmlFor="contact-street">Street address</Label>
+              <Input
+                id="contact-street"
+                name="contact-line1"
+                autoComplete="off"
+                value={contactStreet}
+                onChange={(e) => setContactStreet(e.target.value)}
+                placeholder="Street address"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="contact-city">City</Label>
+              <Input
+                id="contact-city"
+                name="contact-locality"
+                autoComplete="off"
+                value={contactCity}
+                onChange={(e) => setContactCity(e.target.value)}
+                placeholder="City"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="contact-state">State</Label>
+              <Input
+                id="contact-state"
+                name="contact-region"
+                autoComplete="off"
+                value={contactState}
+                onChange={(e) => setContactState(e.target.value)}
+                placeholder="State"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="contact-postal">Postal code</Label>
+              <Input
+                id="contact-postal"
+                name="contact-code"
+                autoComplete="off"
+                value={contactPostal}
+                onChange={(e) => setContactPostal(e.target.value)}
+                placeholder="Postal code"
+              />
+            </div>
+          </div>
+          <div className="flex gap-2 justify-end">
+            <Button variant="cancel" onClick={resetContactForm} disabled={savingContact}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSaveContact}
+              disabled={savingContact || updateVendor.isPending}
+              className="flex items-center gap-1.5"
+            >
+              <Save className="h-4 w-4" />
+              {savingContact || updateVendor.isPending ? 'Saving...' : 'Save Contact'}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+
+  const storeInformationBlock = (
+    <div className="space-y-2.5">
+      <h2 className="text-base font-semibold text-gray-900">Store Information</h2>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm lg:grid-cols-[auto_1fr_auto_1fr] lg:gap-x-6">
+        <dt className="text-gray-500">Business Name</dt>
+        <dd className="font-medium text-right sm:text-left">{vendor?.business_name || '—'}</dd>
+        <dt className="text-gray-500">Display Name</dt>
+        <dd className="font-medium text-right sm:text-left">{vendor?.display_name || '—'}</dd>
+        <dt className="text-gray-500">Store URL</dt>
+        <dd className="font-medium text-right sm:text-left break-all">
+          https://{vendor?.subdomain || ''}.kiterp.com
+        </dd>
+        <dt className="text-gray-500">Status</dt>
+        <dd className="font-medium text-right sm:text-left capitalize">{vendor?.status || '—'}</dd>
+      </dl>
+    </div>
+  )
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <h1 className="text-xl font-bold text-gray-900 sm:text-2xl">Settings</h1>
+        <p className="text-sm text-gray-600 mt-0.5">Manage your store settings</p>
       </div>
 
       <Card>
-        <CardContent className="p-0 divide-y">
-          {/* API Integrations — admin only */}
-          {isAdmin && (
-            <section className="p-5 space-y-3">
-              <div>
-                <h2 className="text-base font-semibold text-gray-900 flex items-center gap-2">
-                  <Key className="h-4 w-4 text-indigo-600" />
-                  API Integrations
-                </h2>
-                <p className="text-sm text-gray-500 mt-0.5">
-                  Platform-wide API keys used across all vendor stores.
-                </p>
+        <CardContent
+          className={
+            platformAdminLayout
+              ? 'p-4 sm:p-5'
+              : 'p-0 divide-y divide-gray-100'
+          }
+        >
+          {platformAdminLayout ? (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 lg:gap-6 items-start">
+                {apiIntegrationsBlock}
+                {contactInformationBlock}
               </div>
-              <div className="rounded-lg border bg-indigo-50/30 p-3 space-y-2.5">
-                <div>
-                  <p className="text-sm font-semibold text-gray-800">GSTINCheck API Key</p>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    Enables auto-fetch of party name &amp; address when a GSTIN is entered in any vendor store.{' '}
-                    <a
-                      href="https://gstincheck.co.in"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-indigo-600 hover:underline inline-flex items-center gap-0.5"
-                    >
-                      Get 20 free lookups
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <div className="relative flex-1 min-w-[200px]">
-                    <Input
-                      type={showKey ? 'text' : 'password'}
-                      value={gstApiKey}
-                      onChange={e => setGstApiKey(e.target.value)}
-                      placeholder="Paste GSTINCheck API key here"
-                      className="pr-10 font-mono text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowKey(v => !v)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                    >
-                      {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleTestApiKey}
-                    disabled={savingKey || !gstApiKey}
-                    className="whitespace-nowrap"
-                  >
-                    {savingKey ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Test & Save'}
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={handleSaveApiKey}
-                    disabled={savingKey}
-                    className="whitespace-nowrap"
-                  >
-                    {savingKey ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : (
-                      <><Save className="w-3.5 h-3.5 mr-1" />Save</>
-                    )}
-                  </Button>
-                </div>
-                <div className="flex items-center gap-1.5 text-xs">
-                  {gstApiKey ? (
-                    <>
-                      <span className="w-2 h-2 rounded-full bg-green-500 inline-block" />
-                      <span className="text-green-700">Key configured — GSTIN lookups active for all vendors</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />
-                      <span className="text-amber-700">No key — only offline PAN &amp; state extraction available</span>
-                    </>
-                  )}
-                </div>
-              </div>
-            </section>
-          )}
-
-          {/* Store + Contact — single page grid */}
-          <section className="p-5">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8">
-              {/* Store Information */}
-              <div className="space-y-3">
-                <h2 className="text-base font-semibold text-gray-900">Store Information</h2>
-                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-sm">
-                  <dt className="text-gray-500">Business Name</dt>
-                  <dd className="font-medium text-right sm:text-left">{vendor?.business_name || '—'}</dd>
-                  <dt className="text-gray-500">Display Name</dt>
-                  <dd className="font-medium text-right sm:text-left">{vendor?.display_name || '—'}</dd>
-                  <dt className="text-gray-500">Store URL</dt>
-                  <dd className="font-medium text-right sm:text-left break-all">
-                    https://{vendor?.subdomain || ''}.kiterp.com
-                  </dd>
-                  <dt className="text-gray-500">Status</dt>
-                  <dd className="font-medium text-right sm:text-left capitalize">{vendor?.status || '—'}</dd>
-                </dl>
-              </div>
-
-              {/* Contact Information */}
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h2 className="text-base font-semibold text-gray-900">Contact Information</h2>
-                    {usePlatformContact && (
-                      <p className="text-xs text-gray-500 mt-1">
-                        Platform support contact (saved in admin settings). For a storefront site, also set
-                        contact under that business in Business Accounts or vendor Settings.
-                      </p>
-                    )}
-                  </div>
-                  {!editingContact && (
-                    <Button variant="outline" size="sm" onClick={() => setEditingContact(true)}>
-                      Edit
-                    </Button>
-                  )}
-                </div>
-
-                {!editingContact ? (
-                  <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-sm">
-                    <dt className="text-gray-500">Email</dt>
-                    <dd className="font-medium text-right sm:text-left">{displayContact.email || 'Not set'}</dd>
-                    <dt className="text-gray-500">Phone</dt>
-                    <dd className="font-medium text-right sm:text-left">
-                      {displayContact.phone ? formatPhoneDisplay(displayContact.phone) : 'Not set'}
-                    </dd>
-                    <dt className="text-gray-500">Address</dt>
-                    <dd className="font-medium text-right sm:text-left">{formatAddress(displayContact)}</dd>
-                  </dl>
-                ) : (
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="contact-email">Email</Label>
-                        <Input
-                          id="contact-email"
-                          type="email"
-                          value={contactEmail}
-                          onChange={(e) => setContactEmail(e.target.value)}
-                          placeholder="business@example.com"
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="contact-phone">Phone</Label>
-                        <PhoneInput
-                          id="contact-phone"
-                          value={contactPhone}
-                          onChange={setContactPhone}
-                          defaultCountryIso="IN"
-                          autoComplete="tel"
-                          name="contact-phone"
-                        />
-                      </div>
-                      <div className="space-y-1.5 sm:col-span-2">
-                        <Label htmlFor="contact-street">Street address</Label>
-                        <Input
-                          id="contact-street"
-                          name="contact-line1"
-                          autoComplete="off"
-                          value={contactStreet}
-                          onChange={(e) => setContactStreet(e.target.value)}
-                          placeholder="Street address"
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="contact-city">City</Label>
-                        <Input
-                          id="contact-city"
-                          name="contact-locality"
-                          autoComplete="off"
-                          value={contactCity}
-                          onChange={(e) => setContactCity(e.target.value)}
-                          placeholder="City"
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="contact-state">State</Label>
-                        <Input
-                          id="contact-state"
-                          name="contact-region"
-                          autoComplete="off"
-                          value={contactState}
-                          onChange={(e) => setContactState(e.target.value)}
-                          placeholder="State"
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="contact-postal">Postal code</Label>
-                        <Input
-                          id="contact-postal"
-                          name="contact-code"
-                          autoComplete="off"
-                          value={contactPostal}
-                          onChange={(e) => setContactPostal(e.target.value)}
-                          placeholder="Postal code"
-                        />
-                      </div>
-                    </div>
-                    <div className="flex gap-3 justify-end">
-                      <Button variant="cancel" onClick={resetContactForm} disabled={savingContact}>
-                        Cancel
-                      </Button>
-                      <Button
-                        onClick={handleSaveContact}
-                        disabled={savingContact || updateVendor.isPending}
-                        className="flex items-center gap-1.5"
-                      >
-                        <Save className="h-4 w-4" />
-                        {savingContact || updateVendor.isPending ? 'Saving...' : 'Save Contact'}
-                      </Button>
-                    </div>
-                  </div>
-                )}
+              <div className="border-t border-gray-100 pt-5 lg:grid lg:grid-cols-2 lg:gap-6 lg:items-start">
+                {storeInformationBlock}
               </div>
             </div>
-          </section>
+          ) : (
+            <>
+              {isAdmin && <section className="p-4 sm:p-5">{apiIntegrationsBlock}</section>}
+
+              <section className="p-4 sm:p-5">
+                <div
+                  className={
+                    vendor
+                      ? 'grid grid-cols-1 gap-5 lg:grid-cols-2 lg:gap-6 items-start'
+                      : 'max-w-xl'
+                  }
+                >
+                  {vendor ? storeInformationBlock : null}
+                  {contactInformationBlock}
+                </div>
+              </section>
+            </>
+          )}
         </CardContent>
       </Card>
     </div>
