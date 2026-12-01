@@ -388,90 +388,87 @@ export default function QuotationsPage() {
     }
   }, [navigate])
 
+  const statTiles = [
+    {
+      label: 'Pending Requests',
+      value: stats.pending,
+      icon: Clock,
+      iconWrap: 'bg-primary/10 text-primary',
+    },
+    {
+      label: 'Draft Quotations',
+      value: stats.drafts,
+      icon: FileText,
+      iconWrap: 'bg-muted text-muted-foreground',
+    },
+    {
+      label: 'Sent',
+      value: stats.sent,
+      icon: Send,
+      iconWrap: 'bg-blue-500/10 text-blue-600',
+    },
+    {
+      label: 'Converted',
+      value: stats.converted,
+      icon: CheckCircle2,
+      iconWrap: 'bg-green-500/10 text-green-600',
+    },
+  ] as const
+
   return (
     <div className="space-y-3">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
+      <div className="flex items-start justify-between gap-2 flex-wrap">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold text-foreground">Quotations</h1>
-          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+          <h1 className="text-xl sm:text-2xl font-bold text-foreground leading-tight">Quotations</h1>
+          <p className="text-xs text-muted-foreground mt-0.5 max-w-2xl">
             Create and send quotations. Customer requests appear here until you turn them into a quotation.
           </p>
         </div>
         <div className="flex gap-2 shrink-0">
-          <Button variant="outline" size="sm" onClick={() => navigate('/quotations/templates')} className="gap-1.5">
+          <Button variant="outline" size="sm" onClick={() => navigate('/quotations/templates')} className="gap-1.5 h-8">
             <Settings2 className="w-4 h-4" /> <span className="hidden sm:inline">Templates</span>
           </Button>
-          <Button size="sm" className="gap-1.5" onClick={() => openCreate()}>
+          <Button size="sm" className="gap-1.5 h-8" onClick={() => openCreate()}>
             <Plus className="w-4 h-4" /> New Quotation
           </Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-        <Card>
-          <CardContent className="p-2.5 sm:p-3 flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-              <Clock className="w-4 h-4 text-primary" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] sm:text-xs text-muted-foreground truncate">Pending Requests</p>
-              <p className="text-lg font-bold text-foreground leading-tight">{stats.pending}</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-2.5 sm:p-3 flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-muted flex items-center justify-center shrink-0">
-              <FileText className="w-4 h-4 text-muted-foreground" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] sm:text-xs text-muted-foreground truncate">Draft Quotations</p>
-              <p className="text-lg font-bold text-foreground leading-tight">{stats.drafts}</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-2.5 sm:p-3 flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-blue-500/10 flex items-center justify-center shrink-0">
-              <Send className="w-4 h-4 text-blue-600" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] sm:text-xs text-muted-foreground truncate">Sent</p>
-              <p className="text-lg font-bold text-foreground leading-tight">{stats.sent}</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-2.5 sm:p-3 flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-green-500/10 flex items-center justify-center shrink-0">
-              <CheckCircle2 className="w-4 h-4 text-green-600" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] sm:text-xs text-muted-foreground truncate">Converted</p>
-              <p className="text-lg font-bold text-foreground leading-tight">{stats.converted}</p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
       <Card>
         <CardContent className="p-0">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-border border-b border-border">
+            {statTiles.map(({ label, value, icon: Icon, iconWrap }) => (
+              <div
+                key={label}
+                className="flex items-center gap-2 bg-card px-3 py-2 sm:px-4"
+              >
+                <div className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${iconWrap}`}>
+                  <Icon className="w-3.5 h-3.5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[10px] sm:text-[11px] text-muted-foreground truncate leading-tight">{label}</p>
+                  <p className="text-base font-bold text-foreground leading-tight tabular-nums">{value}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+
           <TableToolbar
-            className="xl:flex-nowrap xl:overflow-x-auto xl:pb-0.5"
+            className="!py-2 gap-1.5"
             search={searchInput}
             onSearchChange={setSearchInput}
             searchPlaceholder="Search quotations, customers, services…"
-            searchWrapperClassName="min-w-0 w-full basis-full sm:basis-auto sm:w-auto sm:min-w-[11rem] sm:max-w-xs xl:min-w-[14rem] xl:flex-1 xl:max-w-md"
+            searchWrapperClassName="min-w-[9rem] flex-1 basis-full sm:basis-0 sm:min-w-[11rem] lg:min-w-[14rem]"
             hideSort
             hint={INLINE_EDIT_HINT}
             moreOptionsActiveCount={moreOptionsActiveCount}
             leading={(
-              <div className="flex flex-wrap items-center gap-1.5 min-w-0 xl:flex-nowrap">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1 lg:flex-nowrap">
                 <ThemeSelect
                   value={typeFilter}
                   onChange={(v) => { setTypeFilter(v as QuotationTypeFilter); setStatusFilter(''); setPage(1) }}
                   aria-label="Filter by type"
-                  wrapperClassName="w-full min-w-[8.5rem] sm:w-[9.75rem] shrink-0"
+                  wrapperClassName="w-full min-w-[8.5rem] sm:w-[9.5rem] shrink-0"
                   triggerClassName="h-8 text-xs"
                   options={[
                     { value: 'all', label: 'All types' },
@@ -486,7 +483,8 @@ export default function QuotationsPage() {
                   onBusinessUnitChange={(id) => { setStoreFilter(id); setBranchFilter(''); setSalesAreaFilter(''); setPage(1) }}
                   onBranchChange={(id) => { setBranchFilter(id); setSalesAreaFilter(''); setPage(1) }}
                   onSalesAreaChange={(id) => { setSalesAreaFilter(id); setPage(1) }}
-                  itemClassName="w-full min-w-[8.25rem] sm:w-[9.25rem] shrink-0"
+                  className="gap-1.5 min-w-0 flex-1"
+                  itemClassName="w-full min-w-[7.75rem] sm:w-[8.75rem] lg:min-w-[8.25rem] lg:flex-1 lg:max-w-[11rem]"
                 />
               </div>
             )}
@@ -559,14 +557,14 @@ export default function QuotationsPage() {
           >
             <thead>
               <tr className="border-b border-border bg-muted/40">
-                <th className="text-left px-3 sm:px-4 py-2.5 text-xs font-medium text-muted-foreground uppercase"><TableColumnLabel>Reference</TableColumnLabel></th>
-                <th className="text-left px-3 sm:px-4 py-2.5 text-xs font-medium text-muted-foreground uppercase"><TableColumnLabel>Type</TableColumnLabel></th>
-                <th className="text-left px-3 sm:px-4 py-2.5 text-xs font-medium text-muted-foreground uppercase"><TableColumnLabel>Customer</TableColumnLabel></th>
-                <th className="text-left px-3 sm:px-4 py-2.5 text-xs font-medium text-muted-foreground uppercase"><TableColumnLabel>Subject</TableColumnLabel></th>
-                <th className="text-right px-3 sm:px-4 py-2.5 text-xs font-medium text-muted-foreground uppercase"><TableColumnLabel>Amount</TableColumnLabel></th>
-                <th className="text-center px-3 sm:px-4 py-2.5 text-xs font-medium text-muted-foreground uppercase"><TableColumnLabel>Status</TableColumnLabel></th>
-                <th className="text-left px-3 sm:px-4 py-2.5 text-xs font-medium text-muted-foreground uppercase"><TableColumnLabel>Date</TableColumnLabel></th>
-                <th className="text-center px-2 sm:px-3 py-2.5 text-xs font-medium text-muted-foreground uppercase"><TableColumnLabel>Actions</TableColumnLabel></th>
+                <th className="text-left px-3 sm:px-4 py-2 text-xs font-medium text-muted-foreground uppercase"><TableColumnLabel>Reference</TableColumnLabel></th>
+                <th className="text-left px-3 sm:px-4 py-2 text-xs font-medium text-muted-foreground uppercase"><TableColumnLabel>Type</TableColumnLabel></th>
+                <th className="text-left px-3 sm:px-4 py-2 text-xs font-medium text-muted-foreground uppercase"><TableColumnLabel>Customer</TableColumnLabel></th>
+                <th className="text-left px-3 sm:px-4 py-2 text-xs font-medium text-muted-foreground uppercase"><TableColumnLabel>Subject</TableColumnLabel></th>
+                <th className="text-right px-3 sm:px-4 py-2 text-xs font-medium text-muted-foreground uppercase"><TableColumnLabel>Amount</TableColumnLabel></th>
+                <th className="text-center px-3 sm:px-4 py-2 text-xs font-medium text-muted-foreground uppercase"><TableColumnLabel>Status</TableColumnLabel></th>
+                <th className="text-left px-3 sm:px-4 py-2 text-xs font-medium text-muted-foreground uppercase"><TableColumnLabel>Date</TableColumnLabel></th>
+                <th className="text-center px-2 sm:px-3 py-2 text-xs font-medium text-muted-foreground uppercase"><TableColumnLabel>Actions</TableColumnLabel></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -602,10 +600,10 @@ export default function QuotationsPage() {
                     className="hover:bg-muted/40 cursor-pointer transition-colors"
                     onClick={onClickableTableRow(() => openQuotationRow(row))}
                   >
-                    <td className="px-3 sm:px-4 py-2.5 text-xs font-medium text-primary font-mono">
+                    <td className="px-3 sm:px-4 py-2 text-xs font-medium text-primary font-mono">
                       {row.number}
                     </td>
-                    <td className="px-3 sm:px-4 py-2.5">
+                    <td className="px-3 sm:px-4 py-2">
                       <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${
                         isRequest ? 'bg-primary/10 text-primary' : 'bg-accent text-primary'
                       }`}>
@@ -613,14 +611,14 @@ export default function QuotationsPage() {
                         {isRequest ? 'Request' : 'Quotation'}
                       </span>
                     </td>
-                    <td className="px-3 sm:px-4 py-2.5 text-sm text-foreground">{row.customer_name}</td>
-                    <td className="px-3 sm:px-4 py-2.5 text-sm text-muted-foreground max-w-[180px] truncate" title={row.subject}>
+                    <td className="px-3 sm:px-4 py-2 text-sm text-foreground">{row.customer_name}</td>
+                    <td className="px-3 sm:px-4 py-2 text-sm text-muted-foreground max-w-[180px] truncate" title={row.subject}>
                       {row.subject}
                     </td>
-                    <td className="px-3 sm:px-4 py-2.5 text-sm text-right font-medium">
+                    <td className="px-3 sm:px-4 py-2 text-sm text-right font-medium">
                       {row.total > 0 ? formatCurrency(row.total) : '—'}
                     </td>
-                    <td className="px-3 sm:px-4 py-2.5 text-center" onClick={(e) => e.stopPropagation()}>
+                    <td className="px-3 sm:px-4 py-2 text-center" onClick={(e) => e.stopPropagation()}>
                       <InlineEditCell
                         type="select"
                         value={row.status}
@@ -639,8 +637,8 @@ export default function QuotationsPage() {
                         </span>
                       </InlineEditCell>
                     </td>
-                    <td className="px-3 sm:px-4 py-2.5 text-sm text-muted-foreground whitespace-nowrap">{formatDate(row.created_at)}</td>
-                    <td className="px-2 sm:px-3 py-2.5">
+                    <td className="px-3 sm:px-4 py-2 text-sm text-muted-foreground whitespace-nowrap">{formatDate(row.created_at)}</td>
+                    <td className="px-2 sm:px-3 py-2">
                       <div className="flex items-center justify-center gap-1 flex-wrap">
                         {isRequest && row.order && (
                           <>
