@@ -2,6 +2,7 @@ import { Navigate, useParams } from 'react-router-dom'
 import { LandingHeader } from '@/components/landing/LandingHeader'
 import { LandingFooter } from '@/components/landing/LandingFooter'
 import { LandingChatbot } from '@/components/landing/LandingChatbot'
+import { LandingAccessibility } from '@/components/landing/LandingAccessibility'
 import { GrowthCtaSection } from '@/components/landing/GrowthCtaSection'
 import { PlatformAnalyticsBeacon } from '@/components/landing/PlatformAnalyticsBeacon'
 import {
@@ -82,6 +83,7 @@ function ModuleCampaignContent({ moduleId }: { moduleId: string }) {
       </main>
       <LandingFooter />
       <LandingChatbot />
+      <LandingAccessibility />
     </div>
   )
 }

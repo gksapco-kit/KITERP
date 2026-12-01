@@ -30,6 +30,7 @@ import { toast } from 'sonner'
 import { apiClient } from '@/api/client'
 import { PhoneInput } from '@/components/ui/PhoneInput'
 import { LandingHeader } from '@/components/landing/LandingHeader'
+import { LandingAccessibility } from '@/components/landing/LandingAccessibility'
 import { LandingFooter } from '@/components/landing/LandingFooter'
 import { PlatformAnalyticsBeacon } from '@/components/landing/PlatformAnalyticsBeacon'
 import { useDocumentSeo } from '@/lib/documentSeo'
@@ -1422,6 +1423,7 @@ export default function Careers() {
       <Link to="/" className="sr-only">
         Back to home
       </Link>
+      <LandingAccessibility />
     </div>
   )
 }

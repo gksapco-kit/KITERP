@@ -9,6 +9,7 @@ import { CommunityMosaicSection } from '@/components/landing/CommunityMosaicSect
 import { GrowthCtaSection } from '@/components/landing/GrowthCtaSection'
 import { LandingFooter } from '@/components/landing/LandingFooter'
 import { LandingChatbot } from '@/components/landing/LandingChatbot'
+import { LandingAccessibility } from '@/components/landing/LandingAccessibility'
 import { PlatformAnalyticsBeacon } from '@/components/landing/PlatformAnalyticsBeacon'
 import type { StorefrontVendor } from '@/components/landing/landingData'
 import { filterCommunityListedVendors } from '@/lib/communityDirectory'
@@ -107,6 +108,7 @@ export default function Landing() {
       </main>
       <LandingFooter />
       <LandingChatbot />
+      <LandingAccessibility />
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { motion, useReducedMotion, type Variants } from 'framer-motion'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { useLandingA11yPauseMotion } from '@/components/landing/useLandingA11yPauseMotion'
 
 export type LandingScrollRevealVariant = 'section' | 'card' | 'pop' | 'tilt'
 
@@ -38,8 +39,9 @@ export function LandingScrollReveal({
   delay = 0,
 }: Props) {
   const reduceMotion = useReducedMotion()
+  const pauseFromA11y = useLandingA11yPauseMotion()
 
-  if (reduceMotion) {
+  if (reduceMotion || pauseFromA11y) {
     return <div className={className}>{children}</div>
   }
 
