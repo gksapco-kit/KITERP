@@ -13,7 +13,15 @@ import { adminApi } from '@/api/admin.api'
 import { formatPhoneDisplay, normalizePhoneE164 } from '@/lib/phoneE164'
 import { toast } from 'sonner'
 import { extractApiError } from '@/lib/errorMessages'
-import { Save, Eye, EyeOff, Key, Loader2, ExternalLink } from 'lucide-react'
+import { Save, Eye, EyeOff, Key, Loader2, ExternalLink, Accessibility } from 'lucide-react'
+
+const LANDING_ACCESSIBILITY_KEY = 'landing_accessibility_enabled'
+
+function platformSettingOn(value: string | undefined | null, defaultOn = true): boolean {
+  if (value == null || !String(value).trim()) return defaultOn
+  const v = String(value).trim().toLowerCase()
+  return !['false', '0', 'no', 'off'].includes(v)
+}
 
 function formatAddress(vendor: {
   street_address?: string | null
@@ -58,6 +66,8 @@ export default function Settings() {
   const [gstApiKey, setGstApiKey] = useState('')
   const [showKey, setShowKey] = useState(false)
   const [savingKey, setSavingKey] = useState(false)
+  const [landingAccessibilityOn, setLandingAccessibilityOn] = useState(true)
+  const [savingLandingAccessibility, setSavingLandingAccessibility] = useState(false)
 
   /** Platform admins have no /vendors/me — use platform settings contact instead. */
   const usePlatformContact = isAdmin && !vendor
@@ -94,6 +104,7 @@ export default function Settings() {
           state: s.contact_state || '',
           postal: s.contact_postal_code || '',
         })
+        setLandingAccessibilityOn(platformSettingOn(s[LANDING_ACCESSIBILITY_KEY]))
       })
       .catch(() => {
         /* silently ignore if endpoint not ready */
@@ -440,6 +451,63 @@ export default function Settings() {
     </div>
   )
 
+  const handleLandingAccessibilityToggle = async () => {
+    if (!isAdmin) return
+    const next = !landingAccessibilityOn
+    setLandingAccessibilityOn(next)
+    setSavingLandingAccessibility(true)
+    try {
+      await adminApi.updatePlatformSettings({
+        [LANDING_ACCESSIBILITY_KEY]: next ? 'true' : 'false',
+      })
+      toast.success(
+        next ? 'Accessibility menu will show on landing pages' : 'Accessibility menu hidden on landing pages',
+      )
+    } catch (apiErr) {
+      setLandingAccessibilityOn(!next)
+      toast.error(extractApiError(apiErr, 'Failed to update landing accessibility setting'))
+    } finally {
+      setSavingLandingAccessibility(false)
+    }
+  }
+
+  const landingPageBlock = (
+    <div className="space-y-2.5">
+      <div>
+        <h2 className="text-base font-semibold text-gray-900 flex items-center gap-2">
+          <Accessibility className="h-4 w-4 text-green-600" />
+          Landing page
+        </h2>
+        <p className="text-sm text-gray-500 mt-0.5">
+          Control widgets shown on the public KIT marketing site (home, careers, contact, partners, etc.).
+        </p>
+      </div>
+      <div className="flex items-center justify-between gap-3 rounded-lg border bg-gray-50/80 px-3 py-2.5">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-gray-900">Show accessibility menu</p>
+          <p className="text-xs text-gray-500 mt-0.5">Floating icon with text-size, contrast, and other a11y tools.</p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={landingAccessibilityOn}
+          aria-label="Show accessibility menu on landing pages"
+          disabled={savingLandingAccessibility}
+          onClick={handleLandingAccessibilityToggle}
+          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2 disabled:opacity-60 ${
+            landingAccessibilityOn ? 'bg-green-600' : 'bg-gray-300'
+          }`}
+        >
+          <span
+            className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+              landingAccessibilityOn ? 'translate-x-[1.35rem]' : 'translate-x-0.5'
+            }`}
+          />
+        </button>
+      </div>
+    </div>
+  )
+
   const storeInformationBlock = (
     <div className="space-y-2.5">
       <h2 className="text-base font-semibold text-gray-900">Store Information</h2>
@@ -479,7 +547,8 @@ export default function Settings() {
                 {apiIntegrationsBlock}
                 {contactInformationBlock}
               </div>
-              <div className="border-t border-gray-100 pt-5 lg:grid lg:grid-cols-2 lg:gap-6 lg:items-start">
+              <div className="border-t border-gray-100 pt-5 grid grid-cols-1 gap-5 lg:grid-cols-2 lg:gap-6 lg:items-start">
+                {landingPageBlock}
                 {storeInformationBlock}
               </div>
             </div>

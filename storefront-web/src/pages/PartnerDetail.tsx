@@ -5,7 +5,7 @@ import { apiClient, setVendorContext } from '@/api/client'
 import { LandingHeader } from '@/components/landing/LandingHeader'
 import { LandingFooter } from '@/components/landing/LandingFooter'
 import { LandingChatbot } from '@/components/landing/LandingChatbot'
-import { LandingAccessibility } from '@/components/landing/LandingAccessibility'
+import { LandingAccessibilityGate } from '@/components/landing/LandingAccessibilityGate'
 import { PlatformAnalyticsBeacon } from '@/components/landing/PlatformAnalyticsBeacon'
 import { vendorInitials } from '@/components/landing/landingData'
 import {
@@ -349,7 +349,7 @@ export default function PartnerDetail() {
       </main>
       <LandingFooter />
       <LandingChatbot />
-      <LandingAccessibility />
+      <LandingAccessibilityGate />
     </div>
   )
 }

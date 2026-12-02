@@ -734,6 +734,28 @@ async def get_platform_contact(db: AsyncSession = Depends(get_db)):
     }
 
 
+def _platform_setting_flag(value: str | None, *, default: bool = True) -> bool:
+    if value is None or not str(value).strip():
+        return default
+    normalized = str(value).strip().lower()
+    if normalized in ("false", "0", "no", "off"):
+        return False
+    return True
+
+
+@router.get("/landing-features")
+async def get_landing_features(db: AsyncSession = Depends(get_db)):
+    """Public flags for KIT marketing landing pages (Super Admin → Settings)."""
+    from sqlalchemy import select
+    from app.models.platform_setting import PlatformSetting
+
+    result = await db.execute(select(PlatformSetting).where(PlatformSetting.key == "landing_accessibility_enabled"))
+    row = result.scalar_one_or_none()
+    return {
+        "accessibility_widget": _platform_setting_flag(row.value if row else None, default=True),
+    }
+
+
 @router.get("/form-protection")
 async def get_form_protection():
     """Public: whether the landing/contact forms should render a CAPTCHA widget."""

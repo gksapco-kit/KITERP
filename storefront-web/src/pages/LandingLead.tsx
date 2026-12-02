@@ -6,7 +6,7 @@ import { apiClient } from '@/api/client'
 import { LandingHeader } from '@/components/landing/LandingHeader'
 import { KiterpHighlight } from '@/components/landing/KiterpHighlight'
 import { LandingChatbot } from '@/components/landing/LandingChatbot'
-import { LandingAccessibility } from '@/components/landing/LandingAccessibility'
+import { LandingAccessibilityGate } from '@/components/landing/LandingAccessibilityGate'
 import { PlatformAnalyticsBeacon } from '@/components/landing/PlatformAnalyticsBeacon'
 import {
   EMPTY_ENQUIRY_FORM,
@@ -231,7 +231,7 @@ export default function LandingLead() {
         </div>
       </main>
       <LandingChatbot />
-      <LandingAccessibility />
+      <LandingAccessibilityGate />
     </div>
   )
 }

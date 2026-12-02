@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { LandingHeader } from '@/components/landing/LandingHeader'
 import { LandingFooter } from '@/components/landing/LandingFooter'
 import { LandingChatbot } from '@/components/landing/LandingChatbot'
-import { LandingAccessibility } from '@/components/landing/LandingAccessibility'
+import { LandingAccessibilityGate } from '@/components/landing/LandingAccessibilityGate'
 import { GrowthCtaSection } from '@/components/landing/GrowthCtaSection'
 import { PlatformAnalyticsBeacon } from '@/components/landing/PlatformAnalyticsBeacon'
 import { LANDING_MODULES } from '@/components/landing/landingData'
@@ -95,7 +95,7 @@ export default function AppsDirectoryPage() {
       </main>
       <LandingFooter />
       <LandingChatbot />
-      <LandingAccessibility />
+      <LandingAccessibilityGate />
     </div>
   )
 }
