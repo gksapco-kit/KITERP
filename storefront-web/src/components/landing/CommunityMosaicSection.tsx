@@ -17,6 +17,7 @@ import {
   type StorefrontVendor,
 } from './landingData'
 import { StoreSearchBar } from './StoreSearchBar'
+import { LandingFlowText3d } from './LandingFlowText3d'
 import { filterCommunityListedVendors } from '@/lib/communityDirectory'
 
 type MosaicCell = {
@@ -522,21 +523,31 @@ export function CommunityMosaicSection({
             <div className="absolute inset-0 flex items-center justify-center px-4">
               <div className="text-center kiterp-mosaic-headline-wrap">
                 <p className="text-base sm:text-lg leading-tight">
-                  <span className="font-semibold tracking-tight kiterp-mosaic-headline">Trusted by </span>
-                  <span className="font-kiterp-script kiterp-mosaic-headline-accent text-lg sm:text-xl">growing</span>
-                  <span className="font-semibold tracking-tight kiterp-mosaic-headline"> businesses</span>
+                  <LandingFlowText3d
+                    display="inline"
+                    text="Trusted by"
+                    className="font-semibold tracking-tight kiterp-mosaic-headline"
+                  />
+                  {' '}
+                  <LandingFlowText3d
+                    display="inline"
+                    text="growing"
+                    className="font-kiterp-script kiterp-mosaic-headline-accent text-lg sm:text-xl"
+                    lineDelay={0.08}
+                  />
+                  {' '}
+                  <LandingFlowText3d
+                    display="inline"
+                    text="businesses"
+                    className="font-semibold tracking-tight kiterp-mosaic-headline"
+                    lineDelay={0.14}
+                  />
                 </p>
                 <p className="mt-1 kiterp-mosaic-subline text-[10px] sm:text-[11px] font-medium max-w-none mx-auto leading-snug">
                   {storeCount > 0 ? (
-                    <>
-                      Real stores on <span className="kiterp-mosaic-brand">KIT ERP</span>
-                      {' '}— tap a logo or search below
-                    </>
+                    <LandingFlowText3d text="Real stores on KIT ERP — tap a logo or search below" lineDelay={0.12} />
                   ) : (
-                    <>
-                      Live storefronts on <span className="kiterp-mosaic-brand">KIT ERP</span>
-                      {' '}— search when vendors go live
-                    </>
+                    <LandingFlowText3d text="Live storefronts on KIT ERP — search when vendors go live" lineDelay={0.12} />
                   )}
                 </p>
                 <StoreSearchBar

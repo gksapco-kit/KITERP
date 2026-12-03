@@ -1151,8 +1151,7 @@ html:has(.kiterp-landing) .kiterp-scroll-fade:focus-within::-webkit-scrollbar-th
 }
 
 .kiterp-hero-price-annotation .kiterp-hero-price-note-copy {
-  opacity: 0;
-  animation: kiterp-hero-price-note-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) 1.15s forwards;
+  opacity: 1;
 }
 
 .kiterp-hero-price-arrow {
@@ -1411,6 +1410,12 @@ html:has(.kiterp-landing) .kiterp-scroll-fade:focus-within::-webkit-scrollbar-th
   .kiterp-value-item-3d:hover,
   .kiterp-pricing-card-3d:hover {
     transform: none;
+  }
+
+  .kiterp-flow-text-3d-word {
+    animation: none;
+    transform: none;
+    opacity: 1;
   }
 }
 
@@ -1898,6 +1903,31 @@ html:has(.kiterp-landing) .kiterp-scroll-fade:focus-within::-webkit-scrollbar-th
     radial-gradient(ellipse 70% 55% at 50% 100%, rgba(100, 195, 160, 0.1) 0%, transparent 58%),
     radial-gradient(ellipse 40% 35% at 80% 20%, rgba(255, 201, 84, 0.08) 0%, transparent 50%),
     #ffffff;
+  perspective: 1200px;
+}
+
+.kiterp-flow-text-3d {
+  transform-style: preserve-3d;
+}
+
+.kiterp-flow-text-3d--inline {
+  vertical-align: baseline;
+}
+
+.kiterp-flow-text-3d-word {
+  display: inline-block;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+
+.kiterp-pricing-headline-3d .kiterp-scroll-reveal--depth {
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+}
+
+.kiterp-growth-cta .kiterp-pricing-card-3d {
+  transform-style: preserve-3d;
 }
 
 .kiterp-scribble-arrow {

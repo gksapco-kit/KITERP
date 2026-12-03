@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { KiterpHighlight } from '@/components/landing/KiterpHighlight'
+import { LandingFlowText3d } from '@/components/landing/LandingFlowText3d'
 import { usePublicSaasPlans } from '@/components/landing/usePublicSaasPlans'
 import { VENDOR_SIGNUP_PATH } from '@/lib/vendorSignupPaths'
 
@@ -13,16 +13,23 @@ export function LandingHero() {
         <span className="kiterp-hero-blob kiterp-hero-blob--c" />
       </div>
 
-      <div className="relative max-w-4xl mx-auto px-4 sm:px-6 text-center kiterp-reveal">
+      <div className="relative max-w-4xl mx-auto px-4 sm:px-6 text-center">
         <h1 className="font-kiterp-script text-[2.05rem] sm:text-5xl lg:text-[3.25rem] leading-[1.12] text-[#1e3d34]">
-          Run your business, team, and website on{' '}
-          <KiterpHighlight>one KIT ERP platform.</KiterpHighlight>
+          <LandingFlowText3d text="Run your business, team, and website on" wordStagger={0.055} />
+          <LandingFlowText3d
+            text="one KIT ERP platform."
+            mode="line"
+            highlight
+            lineDelay={0.28}
+            className="text-[#64C3A0]"
+          />
         </h1>
 
         <p className="kiterp-hero-sub">
-          One login —{' '}
+          <LandingFlowText3d display="inline" text="One login —" wordStagger={0.07} />
+          {' '}
           <span className="kiterp-hero-sub-em">
-            affordable
+            <LandingFlowText3d display="inline" text="affordable" mode="line" lineDelay={0.12} />
             <svg className="kiterp-hero-sub-em-line" viewBox="0 0 100 8" aria-hidden>
               <path
                 className="kiterp-hero-sub-em-path"
@@ -35,20 +42,24 @@ export function LandingHero() {
               />
             </svg>
           </span>
-          , scalable, ROI-driven, and built for everyday teams.
+          <LandingFlowText3d
+            display="inline"
+            text=", scalable, ROI-driven, and built for everyday teams."
+            lineDelay={0.2}
+          />
         </p>
 
         <div className="kiterp-hero-cta">
           <div className="kiterp-hero-cta-cluster">
             <div className="kiterp-hero-cta-actions">
               <a href={VENDOR_SIGNUP_PATH} className="kiterp-btn-primary px-7 py-3 text-base sm:text-lg">
-                Get started
+                <LandingFlowText3d display="inline" text="Get started" mode="line" wordStagger={0} lineDelay={0.45} />
               </a>
               <Link
                 to="/contact"
                 className="kiterp-btn-secondary px-7 py-3 text-base sm:text-lg"
               >
-                Talk to us
+                <LandingFlowText3d display="inline" text="Talk to us" mode="line" lineDelay={0.52} />
               </Link>
             </div>
 
@@ -69,8 +80,17 @@ export function LandingHero() {
               aria-label={`Plans from ${fromPriceLabel} per month`}
             >
               <p className="kiterp-hero-price-note-copy">
-                <span className="kiterp-hero-price-note-line">From {fromPriceLabel} / month</span>
-                <span className="kiterp-hero-price-note-scope">Starter · Growth · Pro</span>
+                <LandingFlowText3d
+                  text={`From ${fromPriceLabel} / month`}
+                  className="kiterp-hero-price-note-line"
+                  lineDelay={1.12}
+                />
+                <LandingFlowText3d
+                  text="Starter · Growth · Pro"
+                  className="kiterp-hero-price-note-scope"
+                  lineDelay={1.22}
+                  wordStagger={0.08}
+                />
               </p>
             </div>
           </div>

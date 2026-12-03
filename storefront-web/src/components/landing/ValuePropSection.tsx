@@ -1,6 +1,7 @@
 import { Zap, Bot, Shield } from 'lucide-react'
 import { LandingDemoVideo } from './LandingDemoVideo'
 import { LandingScrollReveal } from './LandingScrollReveal'
+import { LandingFlowText3d } from './LandingFlowText3d'
 
 const PROPS = [
   {
@@ -27,13 +28,15 @@ export function ValuePropSection() {
   return (
     <section className="pt-4 pb-16 sm:pt-6 sm:pb-24 kiterp-value-section scroll-mt-24">
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
-        <LandingScrollReveal variant="card">
-          <h2 className="font-kiterp-script text-3xl sm:text-4xl text-center leading-tight text-[#1e3d34] mb-8 sm:mb-10">
-            Do More with Less Effort
-            <br />
-            <span className="text-[#64C3A0]">Work Faster. Work Smarter.</span>
-          </h2>
-        </LandingScrollReveal>
+        <h2 className="font-kiterp-script text-3xl sm:text-4xl text-center leading-tight text-[#1e3d34] mb-8 sm:mb-10">
+          <LandingFlowText3d text="Do More with Less Effort" />
+          <LandingFlowText3d
+            text="Work Faster. Work Smarter."
+            className="text-[#64C3A0]"
+            lineDelay={0.2}
+            wordStagger={0.08}
+          />
+        </h2>
 
         <LandingScrollReveal variant="pop" delay={0.08}>
           <LandingDemoVideo />
@@ -52,9 +55,11 @@ export function ValuePropSection() {
                   >
                     <Icon className="w-4 h-4" style={{ color: item.accent }} strokeWidth={2} />
                   </span>
-                  <span>{item.title}</span>
+                  <LandingFlowText3d display="inline" text={item.title} lineDelay={0.08 + index * 0.06} />
                 </h3>
-                <p className="mt-2.5 text-sm text-[#1e3d34]/65 leading-relaxed">{item.body}</p>
+                <p className="mt-2.5 text-sm text-[#1e3d34]/65 leading-relaxed">
+                  <LandingFlowText3d text={item.body} lineDelay={0.12 + index * 0.06} />
+                </p>
               </article>
               </LandingScrollReveal>
             )

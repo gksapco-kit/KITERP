@@ -3,9 +3,9 @@ import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { useLandingA11yPauseMotion } from '@/components/landing/useLandingA11yPauseMotion'
 
-export type LandingScrollRevealVariant = 'section' | 'card' | 'pop' | 'tilt'
+export type LandingScrollRevealVariant = 'section' | 'card' | 'pop' | 'tilt' | 'depth'
 
-/** GPU-friendly: opacity + translate only (no blur / 3D — those jank on scroll). */
+/** GPU-friendly: opacity + translate; `depth` adds mild rotateX (no blur — blur janks on scroll). */
 const REVEAL_VARIANTS: Record<LandingScrollRevealVariant, Variants> = {
   section: {
     hidden: { opacity: 0, y: 28 },
@@ -22,6 +22,10 @@ const REVEAL_VARIANTS: Record<LandingScrollRevealVariant, Variants> = {
   tilt: {
     hidden: { opacity: 0, x: -12 },
     visible: { opacity: 1, x: 0 },
+  },
+  depth: {
+    hidden: { opacity: 0, y: 28, rotateX: 12, scale: 0.97 },
+    visible: { opacity: 1, y: 0, rotateX: 0, scale: 1 },
   },
 }
 
@@ -45,17 +49,24 @@ export function LandingScrollReveal({
     return <div className={className}>{children}</div>
   }
 
+  const isDepth = variant === 'depth'
+
   return (
     <motion.div
-      className={cn('kiterp-scroll-reveal', className)}
+      className={cn('kiterp-scroll-reveal', isDepth && 'kiterp-scroll-reveal--depth', className)}
       variants={REVEAL_VARIANTS[variant]}
       initial="hidden"
       whileInView="visible"
-      viewport={{ once: true, amount: 0.12, margin: '0px 0px -8% 0px' }}
+      viewport={{ once: true, amount: isDepth ? 0.18 : 0.12, margin: '0px 0px -8% 0px' }}
+      style={
+        isDepth
+          ? { transformPerspective: 920, transformOrigin: '50% 100%' }
+          : undefined
+      }
       transition={{
-        duration: 0.5,
+        duration: isDepth ? 0.62 : 0.5,
         delay,
-        ease: [0.25, 0.46, 0.45, 0.94],
+        ease: [0.22, 1, 0.36, 1],
       }}
     >
       {children}

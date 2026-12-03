@@ -2,6 +2,7 @@ import { Store } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { vendorAppUrl, adminAppUrl } from '@/lib/appUrls'
 import { VENDOR_SIGNUP_PATH } from '@/lib/vendorSignupPaths'
+import { LandingFlowText3d } from '@/components/landing/LandingFlowText3d'
 
 function scrollPageToTop() {
   window.scrollTo({ top: 0, left: 0, behavior: 'smooth' })
@@ -32,14 +33,16 @@ export function LandingFooter() {
           <div>
             <div className="flex items-center gap-2 mb-4">
               <Store className="w-6 h-6 text-[#64C3A0]" />
-              <span className="text-white font-bold">KIT ERP</span>
+              <LandingFlowText3d display="inline" text="KIT ERP" className="text-white font-bold" mode="line" />
             </div>
             <p className="text-sm leading-relaxed">
-              Multi-vendor commerce, services, HR, and storefront builder — all on one KIT ERP platform.
+              <LandingFlowText3d text="Multi-vendor commerce, services, HR, and storefront builder — all on one KIT ERP platform." />
             </p>
           </div>
           <div>
-            <p className="text-white text-sm font-semibold mb-3">Get started</p>
+            <p className="text-white text-sm font-semibold mb-3">
+              <LandingFlowText3d display="inline" text="Get started" mode="line" lineDelay={0.06} />
+            </p>
             <ul className="space-y-2 text-sm">
               <li><a href={VENDOR_SIGNUP_PATH} className="hover:text-white transition-colors">Create your business</a></li>
               <li><a href={`${vendorAppUrl}/login`} className="hover:text-white transition-colors">Vendor login</a></li>
@@ -47,14 +50,18 @@ export function LandingFooter() {
             </ul>
           </div>
           <div>
-            <p className="text-white text-sm font-semibold mb-3">Platform</p>
+            <p className="text-white text-sm font-semibold mb-3">
+              <LandingFlowText3d display="inline" text="Platform" mode="line" lineDelay={0.08} />
+            </p>
             <ul className="space-y-2 text-sm">
               <li><Link to="/apps" className="hover:text-white transition-colors">All apps</Link></li>
               <li><Link to="/#pricing" className="hover:text-white transition-colors">Pricing</Link></li>
             </ul>
           </div>
           <div>
-            <p className="text-white text-sm font-semibold mb-3">Community</p>
+            <p className="text-white text-sm font-semibold mb-3">
+              <LandingFlowText3d display="inline" text="Community" mode="line" lineDelay={0.1} />
+            </p>
             <ul className="space-y-2 text-sm">
               <li>{ourPartnersLink}</li>
               <li><Link to="/#community" className="hover:text-white transition-colors">Vendor community</Link></li>
@@ -65,7 +72,12 @@ export function LandingFooter() {
           </div>
         </div>
         <p className="text-center text-xs border-t border-white/10 pt-8">
-          &copy; {new Date().getFullYear()} KIT ERP. All rights reserved.
+          <LandingFlowText3d
+            display="inline"
+            text={`© ${new Date().getFullYear()} KIT ERP. All rights reserved.`}
+            mode="line"
+            lineDelay={0.05}
+          />
         </p>
       </div>
     </footer>

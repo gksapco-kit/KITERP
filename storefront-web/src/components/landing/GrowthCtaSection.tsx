@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react'
 import { saasSignupHref } from '@/components/landing/saasPlans'
 import { LandingScrollReveal } from '@/components/landing/LandingScrollReveal'
+import { LandingFlowText3d } from '@/components/landing/LandingFlowText3d'
 import { usePublicSaasPlans } from '@/components/landing/usePublicSaasPlans'
 
 function SparkleBurst() {
@@ -37,19 +38,22 @@ export function GrowthCtaSection() {
   return (
     <section id="pricing" className="py-20 sm:py-28 kiterp-growth-cta text-center">
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
-        <LandingScrollReveal variant="card">
-          <SparkleBurst />
+        <SparkleBurst />
 
-          <h2 className="font-kiterp-script text-[2rem] sm:text-4xl lg:text-5xl leading-tight">
-          <span className="text-[#1e3d34]">Simple plans</span>
-          <br />
-          <span className="text-[#64C3A0]">pay for the apps you need</span>
+        <h2 className="font-kiterp-script text-[2rem] sm:text-4xl lg:text-5xl leading-tight kiterp-pricing-headline-3d">
+          <LandingFlowText3d text="Simple plans" className="text-[#1e3d34]" />
+          <LandingFlowText3d
+            text="pay for the apps you need"
+            className="text-[#64C3A0]"
+            lineDelay={0.22}
+          />
         </h2>
-          <p className="mt-4 max-w-2xl mx-auto text-sm sm:text-base text-[#1e3d34]/70">
-            My Kit is always included. Install more sidebar apps up to your plan limit —
-            upgrade anytime when you need more modules.
-          </p>
-        </LandingScrollReveal>
+        <p className="mt-4 max-w-2xl mx-auto text-sm sm:text-base text-[#1e3d34]/70">
+          <LandingFlowText3d
+            text="My Kit is always included. Install more sidebar apps up to your plan limit — upgrade anytime when you need more modules."
+            lineDelay={0.2}
+          />
+        </p>
 
         <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3 md:items-stretch text-left">
           {plans.map((plan, planIndex) => {
@@ -60,7 +64,7 @@ export function GrowthCtaSection() {
               'Upgrade or cancel anytime',
             ]
             return (
-              <LandingScrollReveal key={plan.slug} variant="card" delay={0.08 + planIndex * 0.12}>
+              <LandingScrollReveal key={plan.slug} variant="depth" delay={0.12 + planIndex * 0.1}>
               <article
                 className={`group relative flex h-full flex-col overflow-hidden rounded-3xl border bg-white p-7 kiterp-pricing-card-3d transition-all duration-300 hover:-translate-y-1 ${
                   plan.featured
@@ -72,22 +76,30 @@ export function GrowthCtaSection() {
                   <>
                     <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#64C3A0]/15 to-transparent" />
                     <span className="absolute right-5 top-5 rounded-full bg-[#64C3A0] px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-white shadow-sm">
-                      Most popular
+                      <LandingFlowText3d display="inline" text="Most popular" mode="line" lineDelay={0.08} />
                     </span>
                   </>
                 ) : null}
 
                 <div className="relative">
-                  <h3 className="text-xl font-semibold text-[#1e3d34]">{plan.name}</h3>
+                  <h3 className="text-xl font-semibold text-[#1e3d34]">
+                    <LandingFlowText3d text={plan.name} mode="line" lineDelay={0.05 + planIndex * 0.04} />
+                  </h3>
                   <span className="mt-2 inline-flex items-center rounded-full bg-[#64C3A0]/15 px-3 py-1 text-xs font-semibold text-[#2f7d5f]">
-                    {plan.appsLabel}
+                    <LandingFlowText3d display="inline" text={plan.appsLabel} mode="line" lineDelay={0.08 + planIndex * 0.04} />
                   </span>
 
                   <div className="mt-6 flex items-baseline gap-1.5">
-                    <span className="text-5xl font-bold tracking-tight text-[#1e3d34]">{plan.priceLabel}</span>
-                    <span className="text-sm font-medium text-[#1e3d34]/50">/ month</span>
+                    <span className="text-5xl font-bold tracking-tight text-[#1e3d34]">
+                      <LandingFlowText3d display="inline" text={plan.priceLabel} mode="line" lineDelay={0.1 + planIndex * 0.04} />
+                    </span>
+                    <span className="text-sm font-medium text-[#1e3d34]/50">
+                      <LandingFlowText3d display="inline" text="/ month" mode="line" lineDelay={0.14 + planIndex * 0.04} />
+                    </span>
                   </div>
-                  <p className="mt-3 min-h-[2.75rem] text-sm leading-relaxed text-[#1e3d34]/65">{plan.blurb}</p>
+                  <p className="mt-3 min-h-[2.75rem] text-sm leading-relaxed text-[#1e3d34]/65">
+                    <LandingFlowText3d text={plan.blurb} lineDelay={0.12 + planIndex * 0.04} />
+                  </p>
                 </div>
 
                 <ul className="relative mb-8 mt-5 space-y-3 border-t border-[#1e3d34]/10 pt-5">
@@ -96,7 +108,7 @@ export function GrowthCtaSection() {
                       <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#64C3A0]/20">
                         <Check className="h-3 w-3 text-[#1e7a5c]" aria-hidden />
                       </span>
-                      <span>{item}</span>
+                      <LandingFlowText3d display="inline" text={item} lineDelay={0.16 + planIndex * 0.04} />
                     </li>
                   ))}
                 </ul>
@@ -107,7 +119,7 @@ export function GrowthCtaSection() {
                     plan.featured ? '' : 'opacity-95'
                   }`}
                 >
-                  {plan.cta}
+                  <LandingFlowText3d display="inline" text={plan.cta} mode="line" lineDelay={0.2 + planIndex * 0.04} />
                 </a>
               </article>
               </LandingScrollReveal>

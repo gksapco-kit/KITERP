@@ -6,6 +6,7 @@ import { ModulesOrbitPanel } from './ModulesOrbitPanel'
 import { ModulePreviewPanel } from './ModulePreviewPanel'
 import { useModuleHoverPreview } from './useModuleHoverPreview'
 import { LandingScrollReveal } from './LandingScrollReveal'
+import { LandingFlowText3d } from './LandingFlowText3d'
 
 export function AppsGridSection() {
   const interactiveRef = useRef<HTMLDivElement>(null)
@@ -54,13 +55,16 @@ export function AppsGridSection() {
       <div className="kiterp-apps-shell max-w-7xl mx-auto px-4 sm:px-6">
         <LandingScrollReveal variant="card" className="text-center mb-6 sm:mb-8">
           <h2 className="font-kiterp-script text-4xl sm:text-5xl text-[#1e3d34] leading-tight">
-            Everything your business needs, in one orbit
+            <LandingFlowText3d
+              text="Everything your business needs, in one orbit"
+              wordStagger={0.055}
+            />
           </h2>
           <p className="mt-3 text-sm sm:text-[0.95rem] text-[#1e3d34]/55 font-medium tracking-wide">
-            Hover to preview · click any module for full details
+            <LandingFlowText3d text="Hover to preview · click any module for full details" lineDelay={0.15} />
           </p>
           <Link to="/apps" className="kiterp-apps-view-all-link">
-            View all modules in a grid →
+            <LandingFlowText3d display="inline" text="View all modules in a grid →" mode="line" lineDelay={0.22} />
           </Link>
         </LandingScrollReveal>
 
@@ -96,11 +100,14 @@ export function AppsGridSection() {
           })}
         </div>
 
-        <LandingScrollReveal variant="tilt" delay={0.1} className="mt-8 sm:mt-10 text-center max-w-2xl mx-auto">
+        <div className="mt-8 sm:mt-10 text-center max-w-2xl mx-auto">
           <p className="font-kiterp-script text-2xl sm:text-3xl text-[#1e3d34]">
-            We simplify everything, so you can achieve anything
+            <LandingFlowText3d
+              text="We simplify everything, so you can achieve anything"
+              wordStagger={0.05}
+            />
           </p>
-        </LandingScrollReveal>
+        </div>
       </div>
     </section>
   )
