@@ -4,6 +4,7 @@ import { useAuthHydrated } from '@/hooks/useAuthHydrated'
 import { marketingHomeUrl } from '@/lib/appUrls'
 import { PageLoading } from '@/components/common/Loading'
 import { KitErpBrandMark } from '@/components/KitErpBrandMark'
+import { AuthFlowText3d } from '@/components/auth/AuthFlowText3d'
 import { useDocumentSeo, vendorAppPageTitle } from '@/lib/documentSeo'
 
 export default function AuthLayout() {
@@ -59,21 +60,32 @@ export default function AuthLayout() {
           className="inline-flex shrink-0 items-center gap-2 self-start text-white transition-opacity hover:opacity-80"
         >
           <KitErpBrandMark className="h-9 w-9" />
-          <span className="text-base font-bold tracking-tight xl:text-lg">KIT ERP</span>
+          <AuthFlowText3d
+            display="inline"
+            text="KIT ERP"
+            mode="line"
+            playOnMount
+            className="text-base font-bold tracking-tight xl:text-lg"
+          />
         </a>
-        <div className="flex flex-1 items-center justify-center">
+        <div className="flex flex-1 items-center justify-center auth-flow-hero-panel">
           <div className="mx-auto max-w-md text-center text-white">
             <p className="text-base font-bold uppercase tracking-[0.2em] text-white sm:text-lg sm:tracking-[0.18em]">
-              KIT ERP
+              <AuthFlowText3d display="inline" text="KIT ERP" mode="line" playOnMount lineDelay={0.08} />
             </p>
-            <div className="mx-auto mt-8 flex h-[4.5rem] w-[4.5rem] items-center justify-center rounded-2xl bg-white/10 shadow-lg shadow-black/10 ring-1 ring-white/15">
+            <div className="mx-auto mt-8 flex h-[4.5rem] w-[4.5rem] items-center justify-center rounded-2xl bg-white/10 shadow-lg shadow-black/10 ring-1 ring-white/15 auth-flow-hero-icon">
               <KitErpBrandMark className="h-14 w-14 rounded-2xl" />
             </div>
             <h1 className="mt-10 text-4xl font-bold tracking-tight sm:text-5xl">
-              Central Application
+              <AuthFlowText3d text="Central Application" playOnMount lineDelay={0.35} wordStagger={0.09} />
             </h1>
             <p className="mt-4 text-lg font-light leading-relaxed text-white/70">
-              Manage your business with ease
+              <AuthFlowText3d
+                text="Manage your business with ease"
+                playOnMount
+                lineDelay={0.55}
+                wordStagger={0.055}
+              />
             </p>
           </div>
         </div>
@@ -85,7 +97,13 @@ export default function AuthLayout() {
             className="inline-flex items-center gap-2 transition-opacity hover:opacity-80"
           >
             <KitErpBrandMark />
-            <span className="text-base font-bold text-slate-900">KIT ERP</span>
+            <AuthFlowText3d
+              display="inline"
+              text="KIT ERP"
+              mode="line"
+              playOnMount
+              className="text-base font-bold text-slate-900"
+            />
           </a>
         </header>
         <div className="flex flex-1 items-center justify-center px-4 py-6 sm:p-8 pb-[max(1.5rem,env(safe-area-inset-bottom))]">

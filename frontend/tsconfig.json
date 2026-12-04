@@ -19,11 +19,12 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "ignoreDeprecations": "5.0",
+    "ignoreDeprecations": "6.0",
 
-    /* Paths */
+    /* Paths (relative to this config file; no baseUrl — deprecated in TS 6+) */
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "framer-motion": ["./node_modules/framer-motion/dist/index.d.ts"]
     }
   },
   "include": ["src"],

@@ -1,4 +1,5 @@
 import { Outlet, useLocation } from 'react-router-dom'
+import { AuthFlowText3d } from '@/components/auth/AuthFlowText3d'
 import { useDocumentSeo, adminPageTitle } from '@/lib/documentSeo'
 
 export default function AuthLayout() {
@@ -16,13 +17,18 @@ export default function AuthLayout() {
     noindex: true,
   })
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-gray-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8 auth-flow-auth-shell">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <h1 className="text-center text-3xl font-bold text-gray-900">
-          KIT ERP
+          <AuthFlowText3d display="inline" text="KIT ERP" mode="line" playOnMount />
         </h1>
         <p className="mt-2 text-center text-sm text-gray-600">
-          Business Management Platform
+          <AuthFlowText3d
+            text="Business Management Platform"
+            playOnMount
+            lineDelay={0.14}
+            wordStagger={0.055}
+          />
         </p>
       </div>
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">

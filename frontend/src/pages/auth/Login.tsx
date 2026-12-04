@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label'
 import type { AxiosError } from 'axios'
 
 import { formatLoginError, useLogin } from '@/hooks/useAuth'
+import { AuthFlowText3d } from '@/components/auth/AuthFlowText3d'
 import { cn, focusRingClassName } from '@/lib/utils'
 
 /** Align with backend auth_service._PHONE_RE */
@@ -61,7 +62,9 @@ export default function Login() {
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
       <div>
-        <Label htmlFor="login">Email or phone number</Label>
+        <Label htmlFor="login">
+          <AuthFlowText3d display="inline" text="Email or phone number" mode="line" playOnMount lineDelay={0.28} />
+        </Label>
         <Input
           id="login"
           type="text"
@@ -77,7 +80,9 @@ export default function Login() {
       </div>
 
       <div>
-        <Label htmlFor="password">Password</Label>
+        <Label htmlFor="password">
+          <AuthFlowText3d display="inline" text="Password" mode="line" playOnMount lineDelay={0.36} />
+        </Label>
         <div className="group relative mt-1">
           <Input
             id="password"
@@ -113,7 +118,7 @@ export default function Login() {
           to="/forgot-password"
           className={cn('text-sm font-medium text-primary hover:underline rounded-sm', focusRingClassName)}
         >
-          Forgot password?
+          <AuthFlowText3d display="inline" text="Forgot password?" mode="line" playOnMount lineDelay={0.44} />
         </Link>
       </div>
 
@@ -125,7 +130,11 @@ export default function Login() {
         {loginMutation.isPending && (
           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
         )}
-        Sign in
+        {loginMutation.isPending ? (
+          'Signing in…'
+        ) : (
+          <AuthFlowText3d display="inline" text="Sign in" mode="line" playOnMount lineDelay={0.5} />
+        )}
       </Button>
 
       {loginMutation.isError && (

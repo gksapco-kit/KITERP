@@ -2105,6 +2105,51 @@ select option {
 .signup-stagger-3 { animation: signup-stagger-in 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.48s both; }
 .signup-stagger-4 { animation: signup-stagger-in 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.58s both; }
 
+/* Vendor auth — 3D flow typography (matches storefront landing) */
+.auth-flow-hero-panel {
+  perspective: 1100px;
+}
+
+.auth-flow-text-3d {
+  transform-style: preserve-3d;
+}
+
+.auth-flow-text-3d--inline {
+  vertical-align: baseline;
+}
+
+.auth-flow-text-3d-word {
+  display: inline-block;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+}
+
+.auth-flow-hero-icon {
+  animation: auth-flow-icon-in 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.22s both;
+}
+
+@keyframes auth-flow-icon-in {
+  from {
+    opacity: 0;
+    transform: scale(0.88) translateY(14px) rotateX(12deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0) rotateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-flow-hero-icon {
+    animation: none;
+  }
+
+  .auth-flow-text-3d-word {
+    transform: none;
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .signup-blast-ring,
   .signup-blast-core,

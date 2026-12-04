@@ -425,3 +425,29 @@ html[dir='rtl'] [data-sonner-toast][data-styled='true']:has([data-close-button])
     0 0 0 2px hsl(var(--background)),
     0 0 0 6px hsl(var(--solid-btn-focus-outer, 158 52% 76%)) !important;
 }
+
+/* Admin auth — 3D flow typography */
+.auth-flow-auth-shell {
+  perspective: 1100px;
+}
+
+.auth-flow-text-3d {
+  transform-style: preserve-3d;
+}
+
+.auth-flow-text-3d--inline {
+  vertical-align: baseline;
+}
+
+.auth-flow-text-3d-word {
+  display: inline-block;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-flow-text-3d-word {
+    transform: none;
+    opacity: 1;
+  }
+}

@@ -25,6 +25,7 @@ import { extractApiError, parseAmbiguousVendorLogin, parseRequires2fa, isAxiosNe
 import type { AxiosError } from 'axios'
 import { toast } from 'sonner'
 import { KitErpBrandMark } from '@/components/KitErpBrandMark'
+import { AuthFlowText3d } from '@/components/auth/AuthFlowText3d'
 
 const SUPPORT_PHONE = import.meta.env.VITE_SUPPORT_PHONE as string | undefined
 const SUPPORT_CHAT_URL = import.meta.env.VITE_SUPPORT_CHAT_URL as string | undefined
@@ -220,11 +221,26 @@ export default function Login() {
       <CardHeader className="space-y-3 px-5 pt-[1.2475rem] pb-[0.65625rem] text-center">
         <div className="flex flex-col items-center gap-2">
           <KitErpBrandMark className="h-10 w-10" />
-          <span className="text-sm font-bold tracking-wide text-foreground">KIT ERP</span>
+          <AuthFlowText3d
+            display="inline"
+            text="KIT ERP"
+            mode="line"
+            playOnMount
+            className="text-sm font-bold tracking-wide text-foreground"
+          />
         </div>
         <div className="space-y-0.5">
-          <CardTitle className="text-xl font-bold tracking-tight text-foreground">Sign in</CardTitle>
-          <p className="text-sm leading-snug text-muted-foreground">Manage your business operations</p>
+          <CardTitle className="text-xl font-bold tracking-tight text-foreground">
+            <AuthFlowText3d display="inline" text="Sign in" mode="line" playOnMount lineDelay={0.1} />
+          </CardTitle>
+          <p className="text-sm leading-snug text-muted-foreground">
+            <AuthFlowText3d
+              text="Manage your business operations"
+              playOnMount
+              lineDelay={0.18}
+              wordStagger={0.05}
+            />
+          </p>
         </div>
       </CardHeader>
 
