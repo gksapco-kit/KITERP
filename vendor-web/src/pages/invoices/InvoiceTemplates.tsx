@@ -30,7 +30,9 @@ import {
   DEFAULT_LAYOUT_SECTIONS, resolveInvoiceTemplateLogoPath,
   applyAllInvoiceComponentsPreset,
   applyReferenceInvoicePreset,
+  applyProfessionalInvoicePreset,
   REFERENCE_GST_TEMPLATE_ID,
+  REFERENCE_GST_PREVIEW_SAMPLE,
   LOGO_SHAPES, URL_POSITION_OPTIONS,
   INVOICE_TEMPLATE_LABELS, normalizeInvoiceTemplateId, panFromGstin,
   previewDocumentNumber,
@@ -253,7 +255,6 @@ function InvoiceDocumentPreview({
   emptyMessage?: string
   loading?: boolean
 }) {
-  const previewScale = 1
   const containerWidth = paperSize === '2inch' ? '220px'
     : paperSize === '3inch' ? '302px'
     : paperSize === '4inch' ? '393px'
@@ -273,7 +274,6 @@ function InvoiceDocumentPreview({
       pageCount={pageCount}
       hint="Click anywhere in the preview to edit text and tables. Use Add page for extra sheets (terms, annexures, etc.)."
       documentWidth={documentWidth}
-      previewScale={previewScale}
       containerWidth={containerWidth}
       paperSize={paperSize}
       headerExtra={templateSelectControl(templateId, onTemplateChange)}
@@ -968,6 +968,12 @@ export default function InvoiceSettingsPage() {
     if (rawSettings && Object.keys(rawSettings).length > 0) {
       const merged = { ...base, ...(rawSettings as Partial<InvoiceSettings>) }
       merged.template = normalizeInvoiceTemplateId(merged.template)
+      if (merged.show_amount_in_words !== false
+        && merged.template === REFERENCE_GST_TEMPLATE_ID
+        && !merged.amount_in_words_position) {
+        merged.amount_in_words_position = 'footer'
+        merged.amount_in_words_label = merged.amount_in_words_label || 'Total Amount (in words)'
+      }
       // Single-page editor snapshots freeze outdated generator HTML (wrong columns,
       // wrong template). Drop them on load so the live template always applies.
       const pages = (merged.template_pages_html || '').trim()
@@ -995,7 +1001,15 @@ export default function InvoiceSettingsPage() {
   const logoPreviewClass = LOGO_SHAPE_PREVIEW_CLASS[logoShape]
 
   const enrichSampleDoc = useCallback((base: typeof SAMPLE_INVOICE) => {
-    const merged = { ...base, ...(previewSampleOverrides || {}) }
+    const useReferenceSample =
+      !isQuotationMode
+      && settings.template === REFERENCE_GST_TEMPLATE_ID
+      && !previewSampleOverrides
+    const merged = {
+      ...base,
+      ...(useReferenceSample ? REFERENCE_GST_PREVIEW_SAMPLE : {}),
+      ...(previewSampleOverrides || {}),
+    }
     return {
       ...merged,
       vendor_name: vendor?.business_name || merged.vendor_name,
@@ -1011,7 +1025,7 @@ export default function InvoiceSettingsPage() {
       vendor_website_url: settings.website_url?.trim() || vendorWebsiteFallback,
       terms_and_conditions: settings.default_terms || merged.terms_and_conditions,
     }
-  }, [previewSampleOverrides, vendor, vendorLogo, vendorWebsiteFallback, settings.default_terms, settings.website_url])
+  }, [previewSampleOverrides, vendor, vendorLogo, vendorWebsiteFallback, settings.default_terms, settings.website_url, settings.template, isQuotationMode])
 
   const importCatalogIntoPreview = useCallback(() => {
     if (!previewCatalog.length) {
@@ -1026,13 +1040,14 @@ export default function InvoiceSettingsPage() {
 
   const applyGstReferenceWithCatalog = useCallback(() => {
     setPreviewPagesHtml('')
-    setSettings(prev => applyReferenceInvoicePreset(prev))
+    setPreviewSampleOverrides(null)
+    setSettings(prev => applyProfessionalInvoicePreset(prev))
     if (previewCatalog.length) {
       setPreviewSampleOverrides(previewLinesFromCatalog(previewCatalog))
       setPreviewCopiedFrom(null)
-      toast.success('GST reference layout applied with your catalog lines — review and Save Template')
+      toast.success('Professional template applied with your catalog lines — review and Save Template')
     } else {
-      toast.success('GST reference layout applied — use Import products or copy an existing invoice # for sample lines')
+      toast.success('Professional template applied — use Import products or copy an invoice # for sample lines')
     }
   }, [previewCatalog])
 
@@ -1129,6 +1144,24 @@ export default function InvoiceSettingsPage() {
       return next
     })
     if (key !== 'template_pages_html') setPreviewPagesHtml('')
+  }, [])
+
+  const setAmountInWords = useCallback((enabled: boolean) => {
+    setSettings(prev => {
+      const next: InvoiceSettings = { ...prev, show_amount_in_words: enabled }
+      if (enabled) {
+        if (prev.template === REFERENCE_GST_TEMPLATE_ID) {
+          next.amount_in_words_position = 'footer'
+          next.amount_in_words_label = prev.amount_in_words_label || 'Total Amount (in words)'
+          next.amount_in_words_trailing_only = false
+        } else if (!prev.amount_in_words_position) {
+          next.amount_in_words_position = 'totals'
+        }
+      }
+      if (prev.template_pages_html) next.template_pages_html = ''
+      return next
+    })
+    setPreviewPagesHtml('')
   }, [])
 
   /** Switching layout must drop the editable preview snapshot or the old HTML stays frozen. */
@@ -1528,8 +1561,12 @@ export default function InvoiceSettingsPage() {
                 checked={posMerged().show_taxable_amount ?? false} onChange={v => setPos('show_taxable_amount', v)} />
               <ToggleRow label="Show round-off" hint="Displays the rounding adjustment row in totals"
                 checked={posMerged().show_round_off ?? true} onChange={v => setPos('show_round_off', v)} />
-              <ToggleRow label="Show amount in words" hint="Prints total in English words"
-                checked={posMerged().show_amount_in_words ?? false} onChange={v => setPos('show_amount_in_words', v)} />
+              <ToggleRow
+                label="Show amount in words"
+                hint="Prints total in Indian English words on the receipt"
+                checked={posMerged().show_amount_in_words ?? false}
+                onChange={v => setPos('show_amount_in_words', v)}
+              />
               <ToggleRow label="Show tax-inclusive note" hint='Adds "All prices inclusive of taxes" note'
                 checked={posMerged().show_tax_inclusive_note ?? false} onChange={v => setPos('show_tax_inclusive_note', v)} />
               <div className="pt-3 border-t border-gray-100 space-y-2">
@@ -1827,7 +1864,9 @@ export default function InvoiceSettingsPage() {
         <InvoiceDocumentPreview
           html={previewHtml}
           loading={previewAssetsLoading}
-          title={isQuotationMode ? 'Quotation Preview' : 'Invoice Preview'}
+          title={isQuotationMode ? 'Quotation Preview' : (
+            settings.template === REFERENCE_GST_TEMPLATE_ID ? 'Professional Invoice Preview' : 'Invoice Preview'
+          )}
           paperSize={settings.paper_size}
           templateId={settings.template}
           onTemplateChange={selectTemplate}
@@ -1942,15 +1981,16 @@ export default function InvoiceSettingsPage() {
                       <div className="flex flex-col gap-1">
                         <button
                           type="button"
-                          title="Layout like a standard Indian GST invoice (meta bar, SERVICES table, bank + totals, PAN, amount in words)."
+                          title="Recommended professional GST invoice — logo, meta bar, SERVICES, totals, amount in words."
                           onClick={() => {
                             setPreviewPagesHtml('')
-                            setSettings(prev => applyReferenceInvoicePreset(prev))
-                            toast.success('Reference GST layout applied — review preview and Save Template')
+                            setPreviewSampleOverrides(null)
+                            setSettings(prev => applyProfessionalInvoicePreset(prev))
+                            toast.success('Professional invoice template applied — add logo & bank, then Save Template')
                           }}
                           className="text-xs font-medium text-blue-700 hover:text-blue-900 flex items-center gap-0.5 text-left"
                         >
-                          Use reference GST layout
+                          Use professional GST template (recommended)
                         </button>
                         <button
                           type="button"
@@ -2431,9 +2471,9 @@ export default function InvoiceSettingsPage() {
             />
             <ToggleRow
               label="Show amount in words"
-              hint="Prints total in English words (e.g. Seven Thousand Rupees Only)"
-              checked={settings.show_amount_in_words ?? false}
-              onChange={v => set('show_amount_in_words', v)}
+              hint='Prints “Total Amount (in words)” in Indian format (e.g. Three Lakh Twenty Four Thousand Five Hundred Rupees)'
+              checked={settings.show_amount_in_words !== false}
+              onChange={setAmountInWords}
             />
             <ToggleRow
               label="Show tax-inclusive note"
@@ -2565,6 +2605,7 @@ export default function InvoiceSettingsPage() {
                 { label: 'Tax Breakdown',           key: 'show_tax_breakdown',    val: settings.show_tax_breakdown },
                 { label: 'Amount Paid',             key: 'show_amount_paid',      val: settings.show_amount_paid ?? true },
                 { label: 'Balance Due',             key: 'show_balance_due',      val: settings.show_balance_due ?? true },
+                { label: 'Amount in Words',         key: 'show_amount_in_words',  val: settings.show_amount_in_words !== false },
                 // ── Footer ──
                 { label: 'Signature',               key: 'show_signature',        val: settings.show_signature },
                 { label: 'Bank Details',            key: 'show_bank_details',     val: settings.show_bank_details },
@@ -2577,7 +2618,10 @@ export default function InvoiceSettingsPage() {
                 .map(({ label, key, val }) => (
                 <button
                   key={key}
-                  onClick={() => set(key, !val as never)}
+                  onClick={() => {
+                    if (key === 'show_amount_in_words') setAmountInWords(!val)
+                    else set(key, !val as never)
+                  }}
                   className={`flex items-center justify-between px-3 py-2 text-left transition-colors bg-white hover:bg-gray-50 ${val ? '' : 'opacity-60'}`}
                 >
                   <span className="text-xs text-gray-700 leading-tight">{label}</span>

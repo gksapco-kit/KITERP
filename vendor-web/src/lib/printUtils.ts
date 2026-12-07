@@ -43,33 +43,77 @@ export function resolveMediaUrl(path: string): string {
 }
 
 /**
+ * Absolute URL an `<img>` can paint in a preview or print frame.
+ * Root-relative uploads are pinned to the app origin (Vite / nginx proxy), which is
+ * the same address the branding thumbnail already loads successfully.
+ */
+export function browserDisplayUrl(path: string): string {
+  if (!path) return ''
+  if (path.startsWith('data:') || path.startsWith('blob:')) return path
+  if (path.startsWith('http://') || path.startsWith('https://')) return path
+  if (typeof window !== 'undefined') {
+    const rel = path.startsWith('/') ? path : `/${path}`
+    return `${window.location.origin}${rel}`
+  }
+  return resolveMediaUrl(path)
+}
+
+function mediaFetchCandidates(url: string): string[] {
+  const out: string[] = []
+  const add = (candidate: string) => {
+    if (candidate && !out.includes(candidate)) out.push(candidate)
+  }
+  // Same-origin first. A direct backend or CDN fetch often fails CORS, while
+  // `/uploads` on the app origin is proxied and is what the logo thumbnail uses.
+  if (typeof window !== 'undefined' && url.startsWith('/') && !url.startsWith('//')) {
+    add(`${window.location.origin}${url}`)
+  }
+  add(resolveMediaUrl(url))
+  return out
+}
+
+function responseLooksLikeImage(res: Response): boolean {
+  const type = (res.headers.get('content-type') || '').toLowerCase()
+  if (!type) return true
+  return type.startsWith('image/')
+}
+
+/**
  * Fetch an image (with the stored Bearer token) and return it as a base64
  * data URL so it can be embedded directly in print HTML.
  *
- * Returns '' on any failure so the template gracefully shows the placeholder.
+ * Returns '' on any failure so the caller can fall back to a normal image URL.
  */
 export async function fetchAsDataUrl(url: string): Promise<string> {
   if (!url) return ''
   if (url.startsWith('data:')) return url  // already embedded
 
-  const resolved = resolveMediaUrl(url)
-  if (!resolved) return ''
-
+  let token = ''
   try {
-    const token = getAccessToken() || ''
-    const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {}
-    const res = await fetch(resolved, { headers })
-    if (!res.ok) return ''
-    const blob = await res.blob()
-    return await new Promise<string>((resolve) => {
-      const reader = new FileReader()
-      reader.onloadend = () => resolve((reader.result as string) || '')
-      reader.onerror  = () => resolve('')
-      reader.readAsDataURL(blob)
-    })
+    token = getAccessToken() || ''
   } catch {
-    return ''
+    token = ''
   }
+  const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {}
+
+  for (const resolved of mediaFetchCandidates(url)) {
+    try {
+      const res = await fetch(resolved, { headers })
+      if (!res.ok || !responseLooksLikeImage(res)) continue
+      const blob = await res.blob()
+      if (!blob.size) continue
+      const dataUrl = await new Promise<string>((resolve) => {
+        const reader = new FileReader()
+        reader.onloadend = () => resolve((reader.result as string) || '')
+        reader.onerror = () => resolve('')
+        reader.readAsDataURL(blob)
+      })
+      if (dataUrl.startsWith('data:image/')) return dataUrl
+    } catch {
+      /* try the next candidate */
+    }
+  }
+  return ''
 }
 
 /**

@@ -97,7 +97,7 @@ export const INVOICE_TEMPLATE_LABELS: Record<InvoiceTemplateId, string> = {
   executive: 'Executive',
   stripe: 'Stripe',
   gstpro: 'GST Pro',
-  taxcompliance: 'Tax Compliance',
+  taxcompliance: 'Professional GST Invoice',
   retail: 'Retail',
   sideright: 'Side Right',
   framed: 'Framed',
@@ -174,6 +174,24 @@ export interface InvoiceSettings {
   show_line_tax_rate?: boolean
   /** Label for the amount-paid row in totals (default Amount Paid). */
   amount_paid_label?: string
+  /** Line AMOUNT column shows tax-inclusive total (reference GST invoices). */
+  line_amount_includes_tax?: boolean
+  /** Totals panel label for the grand total row (default Total). */
+  total_amount_label?: string
+  /** Show the Subtotal row above tax lines in the totals panel. Default true. */
+  show_totals_subtotal?: boolean
+  /** Line-items qty column heading (default QTY). */
+  qty_column_label?: string
+  /** Use dd/mm/yyyy in the reference GST meta bar. */
+  invoice_date_format_slash?: boolean
+  /** Uppercase “AUTHORISED SIGNATORY FOR” (reference GST). */
+  signatory_heading_uppercase?: boolean
+  /** Where to print amount in words — reference GST uses a block below bank/totals. */
+  amount_in_words_position?: 'totals' | 'footer'
+  /** Heading above the words line (default Total Amount (in words)). */
+  amount_in_words_label?: string
+  /** Append “Only” after whole-rupee totals (off for reference GST PDFs). */
+  amount_in_words_trailing_only?: boolean
   show_shipping_address: boolean
   show_place_of_supply: boolean
   bank_name?: string
@@ -339,6 +357,9 @@ function clampNum(v: unknown, fallback: number, min: number, max: number): numbe
   return typeof n === 'number' && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback
 }
 
+/** Layout id for the Infocomx / CAREATOR-style reference GST PDF. */
+export const REFERENCE_GST_TEMPLATE_ID: InvoiceTemplateId = 'taxcompliance'
+
 export const PAPER_SIZES: { id: PaperSize; label: string; sub: string; cssSize: string; maxWidth: string }[] = [
   { id: 'A4',     label: 'A4',     sub: '210 × 297 mm',  cssSize: 'A4',         maxWidth: '800px' },
   { id: '4inch',  label: '4"',     sub: '104 mm wide',   cssSize: '104mm auto', maxWidth: '98mm'  },
@@ -346,7 +367,7 @@ export const PAPER_SIZES: { id: PaperSize; label: string; sub: string; cssSize: 
   { id: '2inch',  label: '2"',     sub: '58 mm wide',    cssSize: '58mm auto',  maxWidth: '52mm'  },
 ]
 
-export const DEFAULT_INVOICE_SETTINGS: InvoiceSettings = {
+const _INVOICE_SETTINGS_BASE: InvoiceSettings = {
   template: 'classic',
   color: '#1a56db',
   paper_size: 'A4',
@@ -371,7 +392,7 @@ export const DEFAULT_INVOICE_SETTINGS: InvoiceSettings = {
   discount_label: 'Discount',
   show_taxable_amount: false,
   show_round_off: true,
-  show_amount_in_words: false,
+  show_amount_in_words: true,
   show_tax_inclusive_note: false,
   tax_label: 'Tax',
   cgst_label: 'CGST',
@@ -404,27 +425,80 @@ export const DEFAULT_INVOICE_SETTINGS: InvoiceSettings = {
   show_payment_terms: true,
 }
 
+/** Preview-only sample document aligned with the reference GST PDF. */
+export const REFERENCE_GST_PREVIEW_SAMPLE: Record<string, unknown> = {
+  invoice_number: 'CAR260805',
+  created_at: '2026-08-11T00:00:00.000Z',
+  due_date: '2026-08-26',
+  financial_year: '2026-27',
+  customer_name: 'CAREATOR TECHNOLOGIES PRIVATE LIMITED',
+  customer_phone: '8050033111',
+  customer_gstin: '36AADCV9163H1ZZ',
+  customer_pan: 'AADCV9163H',
+  place_of_supply: 'Telangana',
+  billing_address: {
+    street: 'RAM SVR Plot No-4/2, Sector 1 HUDA Techno Enclave, Madhapur',
+    city: 'Hyderabad',
+    state: 'Telangana',
+    postal_code: '500081',
+  },
+  items: [
+    {
+      name: 'AMAR',
+      description: 'Jul 5 to 4 Aug 2026',
+      qty: 1,
+      unit: 'MON',
+      rate: 275000,
+      discount: 0,
+      cgst_rate: 9,
+      sgst_rate: 9,
+      cgst_amt: 24750,
+      sgst_amt: 24750,
+      igst_amt: 0,
+      total: 324500,
+    },
+  ],
+  subtotal: 275000,
+  discount_amount: 0,
+  taxable_amount: 275000,
+  cgst_amount: 24750,
+  sgst_amount: 24750,
+  igst_amount: 0,
+  total_tax: 49500,
+  round_off: 0,
+  total: 324500,
+  amount_paid: 0,
+  balance_due: 324500,
+  order_number: '',
+  booking_number: '',
+  notes: '',
+}
+
 /**
  * Turn on every optional invoice block (line columns, totals, GST/shipping, footer extras).
  * Use when you want the same *components* as a full tax invoice PDF (logo, meta, table,
  * tax split, amount in words, bank, notes, signature, etc.) without matching pixel-perfect layout.
  * Layout sections are reset to default order with all visible.
  */
-/** Layout id for the Infocomx / CAREATOR-style reference GST PDF. */
-export const REFERENCE_GST_TEMPLATE_ID: InvoiceTemplateId = 'taxcompliance'
+/** One-click preset: professional Indian GST invoice (layout, fields, typography). */
+export function applyProfessionalInvoicePreset(base: InvoiceSettings): InvoiceSettings {
+  return applyReferenceInvoicePreset(base)
+}
 
 /**
- * Reference Indian GST invoice (CAREATOR-style): Tax Compliance layout + all standard blocks.
+ * Reference / professional Indian GST invoice: logo, meta, SERVICES table,
+ * bank + totals, amount in words, signature.
  */
 export function applyReferenceInvoicePreset(base: InvoiceSettings): InvoiceSettings {
   return {
     ...applyAllInvoiceComponentsPreset(base),
     template: REFERENCE_GST_TEMPLATE_ID,
-    color: base.color || '#111827',
+    color: base.color || '#1e3a5f',
     show_item_numbers: false,
     show_hsn: false,
     show_booking_number: false,
     show_financial_year: false,
+    show_order_number: false,
     show_vendor_phone: true,
     show_vendor_email: true,
     show_url: true,
@@ -444,8 +518,26 @@ export function applyReferenceInvoicePreset(base: InvoiceSettings): InvoiceSetti
     show_discount: false,
     show_product_images: false,
     show_legal_note: false,
+    show_round_off: false,
+    show_balance_due: true,
+    line_amount_includes_tax: true,
+    total_amount_label: 'Total Amount',
+    show_totals_subtotal: false,
+    qty_column_label: 'QTY.',
+    invoice_date_format_slash: true,
+    signatory_heading_uppercase: true,
+    amount_in_words_position: 'footer',
+    amount_in_words_label: 'Total Amount (in words)',
+    amount_in_words_trailing_only: false,
+    show_bank_details: base.show_bank_details !== false,
   }
 }
+
+/** Default for new invoice templates — reference Indian GST (CAREATOR / Infocomx-style). */
+export const DEFAULT_INVOICE_SETTINGS: InvoiceSettings = applyReferenceInvoicePreset({
+  ..._INVOICE_SETTINGS_BASE,
+  template: REFERENCE_GST_TEMPLATE_ID,
+})
 
 export function applyAllInvoiceComponentsPreset(base: InvoiceSettings): InvoiceSettings {
   return {
@@ -544,7 +636,7 @@ export function getTemplateColorLabel(hex: string): string {
 import { resolveInfocomxLogoUrl } from '@/lib/infocomxBranding'
 import { mayUseInfocomxHrAssetsForSlug } from '@/lib/infocomxVendorScope'
 import { useVendorStore } from '@/stores/vendorStore'
-import { resolveMediaUrl, fetchAsDataUrl, openPrintWindow, downloadAsPdf } from './printUtils'
+import { resolveMediaUrl, browserDisplayUrl, fetchAsDataUrl, openPrintWindow, downloadAsPdf } from './printUtils'
 
 // ── POS-specific invoice settings ────────────────────────────────────────────
 // POS receipt overrides live on the server (vendor.settings.pos_receipt_settings); read them
@@ -585,6 +677,94 @@ function fmt(n: unknown): string {
 function fmtDate(d?: string | null): string {
   if (!d) return ''
   try { return new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) } catch { return d }
+}
+
+function fmtDateSlash(d?: string | null): string {
+  if (!d) return ''
+  try {
+    const dt = new Date(d)
+    const dd = String(dt.getDate()).padStart(2, '0')
+    const mm = String(dt.getMonth() + 1).padStart(2, '0')
+    return `${dd}/${mm}/${dt.getFullYear()}`
+  } catch {
+    return d
+  }
+}
+
+function formatInvoiceDate(inv: InvData, settings: InvoiceSettings): string {
+  const raw = (inv.invoice_date as string) || (inv.created_at as string)
+  return settings.invoice_date_format_slash ? fmtDateSlash(raw) : invoiceDisplayDate(inv)
+}
+
+function lineItemTaxable(it: InvData): number {
+  const qty = Number(it.qty || it.quantity || 0)
+  const rate = Number(it.rate || it.price || 0)
+  const disc = Number(it.discount || 0)
+  return qty * rate - disc
+}
+
+function lineItemAmount(it: InvData, settings: InvoiceSettings): number {
+  const tax = Number(it.cgst_amt || 0) + Number(it.sgst_amt || 0) + Number(it.igst_amt || 0)
+  if (settings.line_amount_includes_tax) {
+    const stored = Number(it.total || 0)
+    if (stored > 0) return stored
+    return lineItemTaxable(it) + tax
+  }
+  return lineItemTaxable(it)
+}
+
+/** Horizontal invoice no / date / due row (reference GST PDF). */
+function referenceGstMetaBarHtml(inv: InvData, settings: InvoiceSettings): string {
+  const parts: string[] = [
+    `<span><span style="color:#4b5563">Invoice No.:</span> <strong style="font-family:monospace;color:#111">${inv.invoice_number}</strong></span>`,
+    `<span><span style="color:#4b5563">Invoice Date:</span> <strong>${formatInvoiceDate(inv, settings)}</strong></span>`,
+  ]
+  if (settings.show_due_date ?? true) {
+    parts.push(
+      `<span><span style="color:#4b5563">Due Date:</span> <strong>${inv.due_date ? fmtDateSlash(inv.due_date as string) : '—'}</strong></span>`,
+    )
+  }
+  if ((settings.show_financial_year ?? true) && inv.financial_year) {
+    parts.push(
+      `<span><span style="color:#4b5563">F.Y.:</span> <strong>${inv.financial_year}</strong></span>`,
+    )
+  }
+  const poRef = invoicePoOrOrderRef(inv)
+  if ((settings.show_order_number ?? true) && poRef) {
+    parts.push(
+      `<span><span style="color:#4b5563">${orderRefMetaLabel(settings)}:</span> <strong style="font-family:monospace;color:#111">${poRef}</strong></span>`,
+    )
+  }
+  const bookingRef = String(inv.booking_number || '').trim()
+  if ((settings.show_booking_number ?? true) && bookingRef) {
+    parts.push(
+      `<span><span style="color:#4b5563">Booking / Ref.:</span> <strong style="font-family:monospace;color:#111">${bookingRef}</strong></span>`,
+    )
+  }
+  return `<div style="display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;font-size:11px;margin-bottom:14px;padding:10px 14px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:8px">${parts.join('')}</div>`
+}
+
+/** Ship-to + payment terms blocks for Professional GST (Display Options). */
+function referenceGstSupplementHtml(inv: InvData, settings: InvoiceSettings, accent: string): string {
+  const blocks: string[] = []
+  const shipAddr = inv.shipping_address as Record<string, string> | null
+  if (settings.show_shipping_address && addressHasContent(shipAddr)) {
+    const shipBody = vendorAddr(shipAddr)
+    blocks.push(`<div style="margin-bottom:14px;padding:12px 14px;border:1px solid #e5e7eb;border-radius:8px;background:#fff;border-left:3px solid ${accent}">
+      <div style="font-size:10px;font-weight:700;letter-spacing:.12em;color:#6b7280;margin-bottom:8px">SHIP TO</div>
+      ${shipAddr?.label ? `<div style="font-size:13px;font-weight:700;color:#111">${shipAddr.label}</div>` : ''}
+      ${shipBody ? `<div style="font-size:10px;color:#4b5563;margin-top:6px;line-height:1.55">${shipBody}</div>` : ''}
+    </div>`)
+  }
+  const rawPayTerms = String((inv.payment_terms as string) || settings.default_payment_terms || '').trim()
+  const payTerms = (settings.show_payment_terms ?? true) ? rawPayTerms : ''
+  if (payTerms) {
+    blocks.push(`<div style="margin-bottom:14px;padding:10px 14px;border:1px solid #e5e7eb;border-radius:8px;background:#f8fafc;font-size:11px;color:#374151">
+      <span style="font-weight:700;color:#6b7280;font-size:10px;letter-spacing:.08em;text-transform:uppercase">Payment Terms</span>
+      <div style="margin-top:6px;line-height:1.5">${payTerms}</div>
+    </div>`)
+  }
+  return blocks.join('')
 }
 
 function invoiceDisplayDate(inv: InvData): string {
@@ -850,7 +1030,7 @@ function tryInjectInMarkedSection(
 
 function injectAfterVendorContact(content: string, line: string): string {
   if (content.includes('inv-vendor-url')) return content
-  const slot = /<div class="inv-url-slot"><\/div>/
+  const slot = /<div class="inv-url-slot"[^>]*><\/div>/
   if (slot.test(content)) return content.replace(slot, line)
   // Address lines vary by theme (grey 10px, muted 9px, sidebar white, etc.).
   const addrRe = /(<div style="font-size:(?:8|9|10|11)px;[^"]*(?:line-height:1\.[0-9]|margin-top:\d+px)[^"]*">[\s\S]*?<\/div>)/
@@ -863,7 +1043,7 @@ function injectAfterVendorContact(content: string, line: string): string {
 }
 
 function stripUrlSlots(html: string): string {
-  return html.replace(/<div class="inv-url-slot"><\/div>/g, '')
+  return html.replace(/<div class="inv-url-slot"[^>]*><\/div>/g, '')
 }
 
 /** PAN is characters 3–12 of a 15-character Indian GSTIN. */
@@ -1033,7 +1213,7 @@ function injectWebsiteUrl(html: string, settings: InvoiceSettings, inv: InvData)
   // Sidebar / column themes place an explicit slot under the vendor block.
   if (headerish && html.includes('inv-url-slot')) {
     const slotLine = pos === 'header-right' ? rightLine : (leftLine || line)
-    return stripUrlSlots(html.replace('<div class="inv-url-slot"></div>', slotLine))
+    return stripUrlSlots(html.replace(/<div class="inv-url-slot"[^>]*><\/div>/, slotLine))
   }
 
   const intoHeader = (c: string) => {
@@ -1080,7 +1260,17 @@ function thermalVendorUrlLine(settings: InvoiceSettings, inv: InvData, fontSize:
 function resolveLogoUrl(settings: InvoiceSettings, inv: InvData, _backendApiBase: string): string {
   const path = resolveInvoiceTemplateLogoPath(settings, inv.vendor_logo_url as string, inv)
   if (!path) return ''
-  return resolveMediaUrl(path)
+  // Prefer the app-origin URL so the preview iframe paints the same file the branding thumbnail uses.
+  if (path.startsWith('data:') || path.startsWith('blob:') || path.startsWith('http://') || path.startsWith('https://')) {
+    return path
+  }
+  return browserDisplayUrl(path) || resolveMediaUrl(path)
+}
+
+/** Inline the file when we can; otherwise keep a URL the invoice `<img>` can load. */
+function documentImageSrc(raw: string, dataUrl: string): string {
+  if (dataUrl) return dataUrl
+  return browserDisplayUrl(raw) || resolveMediaUrl(raw)
 }
 
 function parseLogoHeightPx(style: string, fallback = 64): number {
@@ -1088,10 +1278,8 @@ function parseLogoHeightPx(style: string, fallback = 64): number {
   return match ? parseInt(match[1], 10) : fallback
 }
 
-const LOGO_IMG_ONERROR = `onerror="this.onerror=null;this.style.display='none'"`
-
 function logoClipWrap(url: string, base: string, w: number, h: number, clipPath: string): string {
-  return `<span style="display:inline-block;width:${w}px;height:${h}px;min-width:${w}px;clip-path:${clipPath};-webkit-clip-path:${clipPath};overflow:hidden;flex-shrink:0;line-height:0;vertical-align:middle;"><img src="${url}" ${LOGO_IMG_ONERROR} style="${base}width:100%;height:100%;object-fit:cover;display:block;" crossorigin="anonymous"/></span>`
+  return `<span style="display:inline-block;width:${w}px;height:${h}px;min-width:${w}px;clip-path:${clipPath};-webkit-clip-path:${clipPath};overflow:hidden;flex-shrink:0;line-height:0;vertical-align:middle;"><img src="${url}" alt="" style="${base}width:100%;height:100%;object-fit:cover;display:block;"/></span>`
 }
 
 function logoTag(url: string, style: string, shape: LogoShape = 'rounded'): string {
@@ -1113,24 +1301,24 @@ function logoTag(url: string, style: string, shape: LogoShape = 'rounded'): stri
 
   switch (shape) {
     case 'circle':
-      return `<span style="display:inline-flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;min-width:${size}px;border-radius:50%;background:#f8fafc;box-shadow:0 0 0 1px #e2e8f0;overflow:hidden;flex-shrink:0;vertical-align:middle;"><img src="${url}" ${LOGO_IMG_ONERROR} style="${base}width:74%;height:74%;object-fit:contain;display:block;" crossorigin="anonymous"/></span>`
+      return `<span style="display:inline-flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;min-width:${size}px;border-radius:50%;background:#f8fafc;box-shadow:0 0 0 1px #e2e8f0;overflow:hidden;flex-shrink:0;vertical-align:middle;"><img src="${url}" alt="" style="${base}width:74%;height:74%;object-fit:contain;display:block;"/></span>`
     case 'oval': {
       const w = Math.round(size * 1.45)
       const h = size
-      return `<span style="display:inline-flex;align-items:center;justify-content:center;width:${w}px;height:${h}px;min-width:${w}px;border-radius:50%;background:#f8fafc;box-shadow:0 0 0 1px #e2e8f0;overflow:hidden;flex-shrink:0;vertical-align:middle;"><img src="${url}" ${LOGO_IMG_ONERROR} style="${base}width:78%;height:72%;object-fit:contain;display:block;" crossorigin="anonymous"/></span>`
+      return `<span style="display:inline-flex;align-items:center;justify-content:center;width:${w}px;height:${h}px;min-width:${w}px;border-radius:50%;background:#f8fafc;box-shadow:0 0 0 1px #e2e8f0;overflow:hidden;flex-shrink:0;vertical-align:middle;"><img src="${url}" alt="" style="${base}width:78%;height:72%;object-fit:contain;display:block;"/></span>`
     }
     case 'pill': {
       const w = Math.round(size * 2.1)
-      return `<span style="display:inline-flex;align-items:center;justify-content:center;width:${w}px;height:${size}px;min-width:${w}px;max-width:${w}px;border-radius:9999px;background:#f8fafc;box-shadow:0 0 0 1px #e2e8f0;overflow:hidden;flex-shrink:0;vertical-align:middle;line-height:0;"><img src="${url}" ${LOGO_IMG_ONERROR} style="${base}max-width:92%;max-height:88%;width:auto;height:auto;object-fit:contain;display:block;" crossorigin="anonymous"/></span>`
+      return `<span style="display:inline-flex;align-items:center;justify-content:center;width:${w}px;height:${size}px;min-width:${w}px;max-width:${w}px;border-radius:9999px;background:#f8fafc;box-shadow:0 0 0 1px #e2e8f0;overflow:hidden;flex-shrink:0;vertical-align:middle;line-height:0;"><img src="${url}" alt="" style="${base}max-width:92%;max-height:88%;width:auto;height:auto;object-fit:contain;display:block;"/></span>`
     }
     case 'squircle':
-      return `<img src="${url}" ${LOGO_IMG_ONERROR} style="${base}width:${size}px;height:${size}px;max-width:${size}px;min-width:${size}px;border-radius:28%;object-fit:cover;display:block;flex-shrink:0;" crossorigin="anonymous"/>`
+      return `<img src="${url}" alt="" style="${base}width:${size}px;height:${size}px;max-width:${size}px;min-width:${size}px;border-radius:28%;object-fit:cover;display:block;flex-shrink:0;"/>`
     case 'arch':
-      return `<img src="${url}" ${LOGO_IMG_ONERROR} style="${base}width:${size}px;height:${size}px;max-width:${size}px;border-radius:50% 50% 8px 8px;object-fit:cover;display:block;flex-shrink:0;" crossorigin="anonymous"/>`
+      return `<img src="${url}" alt="" style="${base}width:${size}px;height:${size}px;max-width:${size}px;border-radius:50% 50% 8px 8px;object-fit:cover;display:block;flex-shrink:0;"/>`
     case 'sharp':
-      return `<img src="${url}" ${LOGO_IMG_ONERROR} style="${base}height:${size}px;max-width:${size * 2}px;border-radius:0;object-fit:contain;display:block;flex-shrink:0;" crossorigin="anonymous"/>`
+      return `<img src="${url}" alt="" style="${base}height:${size}px;max-width:${size * 2}px;border-radius:0;object-fit:contain;display:block;flex-shrink:0;"/>`
     case 'square':
-      return `<img src="${url}" ${LOGO_IMG_ONERROR} style="${base}width:${size}px;height:${size}px;max-width:${size}px;min-width:${size}px;border-radius:4px;object-fit:contain;display:block;flex-shrink:0;" crossorigin="anonymous"/>`
+      return `<img src="${url}" alt="" style="${base}width:${size}px;height:${size}px;max-width:${size}px;min-width:${size}px;border-radius:4px;object-fit:contain;display:block;flex-shrink:0;"/>`
     case 'diamond':
       return logoClipWrap(url, base, size, size, 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)')
     case 'hexagon':
@@ -1139,7 +1327,7 @@ function logoTag(url: string, style: string, shape: LogoShape = 'rounded'): stri
       return logoClipWrap(url, base, size, Math.round(size * 1.12), 'polygon(50% 0%, 92% 12%, 92% 58%, 50% 100%, 8% 58%, 8% 12%)')
     case 'rounded':
     default:
-      return `<img src="${url}" ${LOGO_IMG_ONERROR} style="${base}height:${size}px;max-width:${size * 2}px;border-radius:8px;object-fit:contain;display:block;flex-shrink:0;" crossorigin="anonymous"/>`
+      return `<img src="${url}" alt="" style="${base}height:${size}px;max-width:${size * 2}px;border-radius:8px;object-fit:contain;display:block;flex-shrink:0;"/>`
   }
 }
 
@@ -1180,7 +1368,7 @@ function invoiceTableHeadCells(
     ${numCol}
     <th style="${th};text-align:left">${itemLabel}</th>
     ${settings.show_hsn ? `<th style="${th};text-align:center;width:72px">HSN</th>` : ''}
-    <th style="${th};text-align:center;width:48px">QTY</th>
+    <th style="${th};text-align:center;width:48px">${settings.qty_column_label || 'QTY'}</th>
     <th style="${th};text-align:right;width:90px">RATE</th>
     ${showDisc ? `<th style="${th};text-align:right;width:80px">${discLabel}</th>` : ''}
     <th style="${th};text-align:right;width:80px">TAX</th>
@@ -1225,12 +1413,7 @@ function invoiceItemsSection(
     const colsBeforeQty = colCount - trailCols
     const qtySum = items.reduce((s, it) => s + Number(it.qty || it.quantity || 0), 0)
     const taxSum = items.reduce((s, it) => s + Number(it.cgst_amt || 0) + Number(it.sgst_amt || 0) + Number(it.igst_amt || 0), 0)
-    const amtSum = items.reduce((s, it) => {
-      const qty = Number(it.qty || it.quantity || 0)
-      const rate = Number(it.rate || it.price || 0)
-      const disc = Number(it.discount || 0)
-      return s + (qty * rate - disc)
-    }, 0)
+    const amtSum = items.reduce((s, it) => s + lineItemAmount(it, settings), 0)
     const td = `padding:${cellPad};font-size:10px;font-weight:600;background:#f3f4f6;border-top:2px solid #111`
     const discCell = showDiscountColumn(settings) ? `<td style="${td};text-align:right">—</td>` : ''
     footer = `<tr>
@@ -1263,10 +1446,12 @@ function itemRows(items: InvData[], settings: InvoiceSettings, color: string, ce
     const rate  = Number(it.rate || it.price || 0)
     const disc  = Number(it.discount || 0)
     const tax   = Number(it.cgst_amt || 0) + Number(it.sgst_amt || 0) + Number(it.igst_amt || 0)
-    // Taxable amount = qty × rate − line discount (pre-tax). Matches the Subtotal row.
-    // We do NOT use it.total which the backend stores as tax-inclusive.
-    const total = qty * rate - disc
-    const ratePct = Number(it.cgst_rate || it.sgst_rate || it.igst_rate || it.tax_rate || 0)
+    const total = lineItemAmount(it, settings)
+    const unit = String(it.unit || it.uom || '').trim()
+    const qtyDisplay = unit ? `${qty} ${unit}` : String(qty)
+    const ratePct =
+      Number(it.cgst_rate || 0) + Number(it.sgst_rate || 0) + Number(it.igst_rate || 0)
+      || Number(it.tax_rate || 0)
     const taxCell = tax > 0
       ? (settings.show_line_tax_rate && ratePct > 0 ? `${fmt(tax)}<div style="font-size:9px;color:#6b7280">(${ratePct}%)</div>` : fmt(tax))
       : '—'
@@ -1280,7 +1465,7 @@ function itemRows(items: InvData[], settings: InvoiceSettings, color: string, ce
       ${numCol}
       <td style="${td};text-align:left;min-width:120px;word-break:normal;overflow-wrap:break-word">${nameCell}</td>
       ${settings.show_hsn ? `<td class="num" style="${td};text-align:center;color:#6b7280;width:72px">${it.hsn_sac || it.hsn_code || '—'}</td>` : ''}
-      <td class="num" style="${td};text-align:center;width:48px">${qty}</td>
+      <td class="num" style="${td};text-align:center;width:48px;white-space:nowrap">${qtyDisplay}</td>
       <td class="num" style="${td};text-align:right;width:90px;white-space:nowrap">${fmt(rate)}</td>
       ${showDiscCol ? `<td class="num" style="${td};text-align:right;width:80px;white-space:nowrap;color:#dc2626">${disc > 0 ? `-${fmt(disc)}` : '—'}</td>` : ''}
       <td class="num" style="${td};text-align:right;width:80px;white-space:nowrap">${taxCell}</td>
@@ -1289,8 +1474,8 @@ function itemRows(items: InvData[], settings: InvoiceSettings, color: string, ce
   }).join('')
 }
 
-/** Convert a number to Indian-English words (up to crores). */
-function numToWords(n: number): string {
+/** Convert a number to Indian-English words (lakh/crore grouping, up to crores). */
+export function numToWords(n: number, settings?: Pick<InvoiceSettings, 'amount_in_words_trailing_only'>): string {
   const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
     'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen']
   const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety']
@@ -1300,7 +1485,7 @@ function numToWords(n: number): string {
   function below1000(x: number): string {
     return x >= 100 ? `${ones[Math.floor(x / 100)]} Hundred${x % 100 ? ' ' + below100(x % 100) : ''}` : below100(x)
   }
-  if (n === 0) return 'Zero'
+  if (n === 0) return 'Zero Rupees'
   const rupees = Math.floor(n)
   const paise  = Math.round((n - rupees) * 100)
   let result = ''
@@ -1311,7 +1496,24 @@ function numToWords(n: number): string {
   if (rem2 >= 1000) { result += `${below1000(Math.floor(rem2 / 1000))} Thousand `; }
   result += below1000(rem2 % 1000)
   result = result.trim()
-  return `${result} Rupee${rupees !== 1 ? 's' : ''}${paise > 0 ? ` and ${below100(paise)} Paise` : ' Only'}`
+  const trailOnly = settings?.amount_in_words_trailing_only !== false
+  const rupeeWord = ` Rupee${rupees !== 1 ? 's' : ''}`
+  if (paise > 0) {
+    const tail = trailOnly ? ' Only' : ''
+    return `${result}${rupeeWord} and ${below100(paise)} Paise${tail}`
+  }
+  return `${result}${rupeeWord}${trailOnly ? ' Only' : ''}`
+}
+
+function showAmountInWordsEnabled(settings: InvoiceSettings): boolean {
+  return settings.show_amount_in_words !== false
+}
+
+/** One line under Received Amount: “Seven Thousand … Rupees and Fifty Paise”. */
+function amountInWordsTotalsRowHtml(settings: InvoiceSettings, total: number): string {
+  if (!showAmountInWordsEnabled(settings) || total <= 0) return ''
+  const words = numToWords(total, settings)
+  return `<tr class="inv-amount-in-words"><td colspan="2" style="padding:8px 10px 2px;text-align:right;font-size:10px;color:#374151;line-height:1.5;word-wrap:break-word;border-top:1px dashed #e5e7eb">${words}</td></tr>`
 }
 
 function totalsTable(inv: InvData, settings: InvoiceSettings, widthPx = 280, extraTableStyle = ''): string {
@@ -1351,8 +1553,14 @@ function totalsBlock(inv: InvData, settings: InvoiceSettings): string {
   const lbl = 'padding:5px 12px 5px 10px;text-align:left;color:#6b7280;white-space:nowrap'
   const val = 'padding:5px 10px;text-align:right;white-space:nowrap;width:1%'
 
+  const totalLabel = settings.total_amount_label || 'Total'
+  const showSubtotalRow = settings.show_totals_subtotal !== false
+  const wordsRow = amountInWordsTotalsRowHtml(settings, total)
+  const showPaid = !isQuotationDoc(inv) && (settings.show_amount_paid ?? true)
+  const showBal = !isQuotationDoc(inv) && (settings.show_balance_due ?? true) && bal > 0
+
   return `
-    <tr><td style="${lbl}">Subtotal</td><td style="${val}">${fmt(sub)}</td></tr>
+    ${showSubtotalRow ? `<tr><td style="${lbl}">Subtotal</td><td style="${val}">${fmt(sub)}</td></tr>` : ''}
     ${extraCharges.map((c) => `<tr><td style="${lbl}">${String(c.name).replace(/</g, '&lt;')}</td><td style="${val}">${fmt(Number(c.amount) || 0)}</td></tr>`).join('')}
     ${showDiscSum ? `<tr><td style="${lbl}">${discLabel}</td><td style="${val};color:#dc2626">-${fmt(disc)}</td></tr>` : ''}
     ${settings.show_taxable_amount ? `<tr><td style="${lbl}">Taxable Amount</td><td style="${val}">${fmt(taxable)}</td></tr>` : ''}
@@ -1362,12 +1570,13 @@ function totalsBlock(inv: InvData, settings: InvoiceSettings): string {
     ${!settings.show_tax_breakdown && tax > 0 ? `<tr><td style="${lbl}">${taxLabel}</td><td style="${val}">${fmt(tax)}</td></tr>` : ''}
     ${settings.show_round_off !== false && round !== 0 ? `<tr><td style="${lbl}">Round Off</td><td style="${val}">${fmt(round)}</td></tr>` : ''}
     <tr style="font-weight:700;font-size:14px;border-top:2px solid #111">
-      <td style="padding:8px 12px 8px 10px;text-align:left;white-space:nowrap">Total</td>
+      <td style="padding:8px 12px 8px 10px;text-align:left;white-space:nowrap">${totalLabel}</td>
       <td style="padding:8px 10px;text-align:right;white-space:nowrap;width:1%">${fmt(total)}</td>
     </tr>
-    ${!isQuotationDoc(inv) && (settings.show_amount_paid ?? true) ? `<tr><td style="${lbl}">${settings.amount_paid_label || 'Amount Paid'}</td><td style="${val}">${fmt(paid)}</td></tr>` : ''}
-    ${!isQuotationDoc(inv) && (settings.show_balance_due ?? true) && bal > 0 ? `<tr><td style="${lbl};color:#dc2626;font-weight:600">Balance Due</td><td style="${val};color:#dc2626;font-weight:600">${fmt(bal)}</td></tr>` : ''}
-    ${settings.show_amount_in_words && total > 0 ? `<tr><td colspan="2" style="padding:6px 10px;border-top:1px dashed #e5e7eb;font-size:10px;color:#6b7280;font-style:italic">Amount in words: <span style="font-weight:500;color:#374151">${numToWords(total)}</span></td></tr>` : ''}
+    ${showPaid ? `<tr><td style="${lbl}">${settings.amount_paid_label || 'Amount Paid'}</td><td style="${val}">${fmt(paid)}</td></tr>` : ''}
+    ${showPaid ? wordsRow : ''}
+    ${!showPaid && wordsRow ? wordsRow : ''}
+    ${showBal ? `<tr><td style="${lbl};color:#dc2626;font-weight:600">Balance Due</td><td style="${val};color:#dc2626;font-weight:600">${fmt(bal)}</td></tr>` : ''}
     ${settings.show_tax_inclusive_note ? `<tr><td colspan="2" style="padding:4px 10px;font-size:10px;color:#9ca3af;font-style:italic;text-align:right">* All prices are inclusive of applicable taxes</td></tr>` : ''}
   `
 }
@@ -1382,16 +1591,19 @@ function hasBankDetailsContent(settings: InvoiceSettings): boolean {
   })
 }
 
-function bankBlock(settings: InvoiceSettings): string {
+function bankBlock(settings: InvoiceSettings, variant: 'plain' | 'card' = 'plain'): string {
   if (!hasBankDetailsContent(settings)) return ''
   const { bank_name, account_number, ifsc_code, account_holder_name, upi_id } = settings
-  return `<div style="font-size:11px">
-    <div style="font-weight:700;margin-bottom:6px;font-size:11px;text-transform:uppercase;letter-spacing:.06em">Bank Details</div>
-    ${account_holder_name ? `<div style="margin-top:4px"><span style="color:#374151">Name:</span> <span style="font-weight:500">${account_holder_name}</span></div>` : ''}
-    ${ifsc_code ? `<div style="margin-top:2px"><span style="color:#374151">IFSC Code:</span> <span style="font-weight:500">${ifsc_code}</span></div>` : ''}
-    ${account_number ? `<div style="margin-top:2px"><span style="color:#374151">Account No:</span> <span style="font-weight:500">${account_number}</span></div>` : ''}
-    ${bank_name ? `<div style="margin-top:2px"><span style="color:#374151">Bank:</span> <span style="font-weight:500">${bank_name}</span></div>` : ''}
-    ${upi_id ? `<div>UPI: <span style="font-weight:500">${upi_id}</span></div>` : ''}
+  const shell = variant === 'card'
+    ? 'font-size:11px;padding:12px 14px;border:1px solid #e5e7eb;border-radius:8px;background:#fafbfc;line-height:1.55'
+    : 'font-size:11px;line-height:1.55'
+  return `<div style="${shell}">
+    <div style="font-weight:700;margin-bottom:8px;font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:#374151">Bank Details</div>
+    ${account_holder_name ? `<div style="margin-top:4px"><span style="color:#6b7280">Name:</span> <span style="font-weight:500;color:#111">${account_holder_name}</span></div>` : ''}
+    ${ifsc_code ? `<div style="margin-top:4px"><span style="color:#6b7280">IFSC Code:</span> <span style="font-weight:500;color:#111">${ifsc_code}</span></div>` : ''}
+    ${account_number ? `<div style="margin-top:4px"><span style="color:#6b7280">Account No:</span> <span style="font-weight:500;color:#111;font-family:monospace">${account_number}</span></div>` : ''}
+    ${bank_name ? `<div style="margin-top:4px"><span style="color:#6b7280">Bank:</span> <span style="font-weight:500;color:#111">${bank_name}</span></div>` : ''}
+    ${upi_id ? `<div style="margin-top:4px"><span style="color:#6b7280">UPI:</span> <span style="font-weight:500;color:#111">${upi_id}</span></div>` : ''}
   </div>`
 }
 
@@ -1421,7 +1633,7 @@ function signatureBlock(settings: InvoiceSettings, vendorName: string): string {
     ${settings.signature_url
       ? `<img src="${settings.signature_url}" style="height:64px;max-width:180px;object-fit:contain;display:block;margin:0 auto 6px" />`
       : `<div style="height:64px;border-bottom:1.5px solid #374151;width:180px;margin:0 auto 6px"></div>`}
-    <div style="font-size:10px;color:#6b7280">Authorised Signatory for</div>
+    <div style="font-size:10px;color:#6b7280;${settings.signatory_heading_uppercase ? 'text-transform:uppercase;letter-spacing:.04em;' : ''}">Authorised Signatory for</div>
     <div style="font-size:11px;font-weight:600;margin-top:2px">${displayName}</div>
   </div>`
 }
@@ -1603,10 +1815,8 @@ function classicTemplate(inv: InvData, settings: InvoiceSettings, backendApiBase
 </style></head>
 <body><div class="page">
 ${sec('header', `
-  <div class="inv-header-row" style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;padding-bottom:10px;border-bottom:3px solid ${color}">
-    <div style="display:flex;align-items:flex-start;min-width:0;flex:0 0 auto;text-align:left">
-      ${logoHeaderSlot(logoUrl, 'height:64px;max-width:120px', settings)}
-    </div>
+  <div class="inv-header-row" style="display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:14px;padding-bottom:10px;border-bottom:3px solid ${color}">
+    ${logoUrl ? `<div style="display:flex;align-items:center;flex:0 0 auto">${logoHeaderSlot(logoUrl, 'height:72px;max-width:148px', settings, 148, 72)}</div>` : ''}
     ${vendorHeaderMetaCentered(inv, settings, addr)}
     <div style="display:flex;align-items:flex-start;gap:16px;flex:0 0 auto">
       ${qrBlockHeader(settings)}
@@ -3104,64 +3314,72 @@ ${sec('totals', `<div style="display:flex;justify-content:flex-end;margin-bottom
 // ─── Template: Tax Compliance (reference Indian GST layout) ─────────────────
 
 function taxcomplianceTemplate(inv: InvData, settings: InvoiceSettings, backendApiBase: string): string {
-  const color = '#111'
+  const accent = settings.color || '#1e3a5f'
+  const tableColor = '#111827'
   const items = (inv.items as InvData[]) || []
   const addr = vendorAddr(inv.vendor_address as Record<string, string>)
   const billAddr = vendorAddr(inv.billing_address as Record<string, string>)
   const logoUrl = resolveLogoUrl(settings, inv, backendApiBase)
   const placeOfSupply = inv.place_of_supply as string | null
+  const isInterState = Boolean(inv.is_inter_state)
   const itemLabel = settings.items_section_label || 'SERVICES'
   const notes = (inv.notes as string) || settings.default_notes || ''
   const sigHtml = signatureBlock(settings, String(inv.vendor_name || ''))
+  const bankHtml = bankBlock(settings, 'card')
+  const totalsHtml = totalsTable(inv, settings, 300, 'font-size:11px')
+  const footerGrid = bankHtml
+    ? `<div style="display:grid;grid-template-columns:1fr minmax(280px,auto);gap:24px;align-items:flex-start;margin-bottom:4px">
+        <div>${bankHtml}</div>
+        <div style="display:flex;justify-content:flex-end">${totalsHtml}</div>
+      </div>`
+    : `<div style="display:flex;justify-content:flex-end;margin-bottom:4px">${totalsHtml}</div>`
 
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"/><title>Invoice ${inv.invoice_number}</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
-  body{font-family:Arial,'Segoe UI',sans-serif;font-size:12px;color:#111;background:#f3f4f6}
-  .page{max-width:800px;margin:16px auto;background:#fff;padding:24px 28px}
+  body{font-family:'Segoe UI',system-ui,-apple-system,BlinkMacSystemFont,'Helvetica Neue',Arial,sans-serif;font-size:12px;color:#111827;background:#eef1f5;line-height:1.45}
+  .page{max-width:800px;margin:16px auto;background:#fff;padding:28px 32px;border:1px solid #e5e7eb}
   table{width:100%;border-collapse:collapse}
-  @media print{body{background:#fff}.page{margin:0}}
+  @media print{body{background:#fff}.page{margin:0;border:none;box-shadow:none}}
+  @media screen{.page{box-shadow:0 2px 16px rgba(15,23,42,.08)}}
 </style></head>
 <body><div class="page">
 ${sec('header', `
-  <div class="inv-header-row" style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;width:100%;text-align:left">
-    <div style="flex:0 0 auto">${logoHeaderSlot(logoUrl, 'height:56px;max-width:110px', settings, 110, 56)}</div>
+  <div class="inv-header-row" style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:16px;padding-bottom:14px;border-bottom:2px solid ${accent};width:100%;text-align:left">
+    <div style="flex:0 0 auto">${logoHeaderSlot(logoUrl, 'height:64px;max-width:120px', settings, 120, 64)}</div>
     ${vendorHeaderMetaCentered(inv, settings, addr, '#4b5563')}
     <div style="text-align:right;min-width:150px;flex-shrink:0">
-      <div style="font-size:18px;font-weight:800;color:${settings.color || '#1a56db'};letter-spacing:1px">TAX INVOICE</div>
-      ${(settings.show_copy_label ?? true) ? '<div style="font-size:9px;color:#9ca3af;margin-top:3px;text-transform:uppercase;letter-spacing:.06em">Original for recipient</div>' : ''}
+      <div style="font-size:20px;font-weight:800;color:${accent};letter-spacing:.5px">TAX INVOICE</div>
+      ${(settings.show_copy_label ?? true) ? '<div style="font-size:9px;color:#9ca3af;margin-top:4px;text-transform:uppercase;letter-spacing:.08em">Original for recipient</div>' : ''}
     </div>
   </div>`)}
 ${sec('meta', `
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
-    <div style="background:#f8fafc;border:1px solid #e5e7eb;border-radius:6px;padding:8px 10px;font-size:11px">
-      ${classicMetaDetailBoxHtml(inv, settings)}
-    </div>
-    ${settings.show_customer_address !== false ? `<div>
-      <div style="font-size:10px;font-weight:700;letter-spacing:.12em;color:#6b7280;margin-bottom:6px">BILL TO</div>
-      <div style="font-size:13px;font-weight:700;color:#111">${inv.customer_name || ''}</div>
-      ${billAddr ? `<div style="font-size:10px;color:#4b5563;margin-top:4px;line-height:1.5">${billAddr}</div>` : ''}
+  ${referenceGstMetaBarHtml(inv, settings)}
+  ${settings.show_customer_address !== false ? `<div style="margin-bottom:16px;padding:12px 14px;border:1px solid #e5e7eb;border-radius:8px;background:#fafbfc;border-left:3px solid ${accent}">
+      <div style="font-size:10px;font-weight:700;letter-spacing:.12em;color:#6b7280;margin-bottom:8px">BILL TO</div>
+      <div style="font-size:14px;font-weight:700;color:#111">${inv.customer_name || ''}</div>
+      ${billAddr ? `<div style="font-size:10px;color:#4b5563;margin-top:6px;line-height:1.55">${billAddr}</div>` : ''}
       ${settings.show_phone && inv.customer_phone ? `<div style="font-size:10px;color:#4b5563;margin-top:4px">Mobile: ${inv.customer_phone}</div>` : ''}
+      ${(settings.show_customer_email ?? true) && inv.customer_email ? `<div style="font-size:10px;color:#4b5563;margin-top:2px">Email: ${inv.customer_email}</div>` : ''}
       ${settings.show_gstin && inv.customer_gstin ? `<div style="font-size:10px;color:#4b5563;margin-top:2px">GSTIN: ${inv.customer_gstin}</div>` : ''}
       ${(settings.show_pan ?? true) && resolveCustomerPan(inv) ? `<div class="inv-customer-pan" style="font-size:10px;color:#4b5563;margin-top:2px">PAN Number: ${resolveCustomerPan(inv)}</div>` : ''}
       ${settings.show_place_of_supply && placeOfSupply ? `<div style="font-size:10px;color:#4b5563;margin-top:2px">Place of Supply: ${placeOfSupply}</div>` : ''}
-    </div>` : '<div></div>'}
-  </div>`)}
-${sec('items', invoiceItemsSection(items, settings, color, true, {
+      ${settings.show_place_of_supply && placeOfSupply ? `<div style="font-size:10px;color:#4b5563;margin-top:2px">Supply Type: ${isInterState ? 'Inter-State (IGST)' : 'Intra-State (CGST + SGST)'}</div>` : ''}
+    </div>` : ''}
+  ${referenceGstSupplementHtml(inv, settings, accent)}`)}
+${sec('items', invoiceItemsSection(items, settings, tableColor, true, {
   itemLabel,
   subtotalFooter: true,
-  marginBottom: '12px',
-  cellPad: '8px 10px',
+  marginBottom: '14px',
+  cellPad: '9px 10px',
 }))}
 ${sec('totals', `
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:flex-start;margin-bottom:16px">
-    <div>${bankBlock(settings)}</div>
-    <div style="display:flex;justify-content:flex-end">${totalsTable(inv, settings, 300)}</div>
-  </div>
-  ${settings.show_amount_in_words && Number(inv.total) > 0 ? `<div style="font-size:10px;color:#4b5563;margin-top:8px;line-height:1.5"><span style="font-weight:600;color:#374151">Total Amount (in words)</span><br/><span style="font-style:italic">${numToWords(Number(inv.total))}</span></div>` : ''}
-  ${settings.show_notes && notes ? `<div style="margin-top:12px;font-size:11px;color:#6b7280"><span style="font-weight:600;color:#374151">Notes:</span> ${notes}</div>` : ''}
-  ${sigHtml ? `<div style="display:flex;justify-content:flex-end;margin-top:20px">${sigHtml}</div>` : ''}
+  ${footerGrid}
+  ${settings.show_notes && notes ? `<div style="margin-top:14px;font-size:11px;color:#6b7280;padding:10px 12px;background:#f8fafc;border-radius:6px;border:1px solid #e5e7eb"><span style="font-weight:600;color:#374151">Notes:</span> ${notes}</div>` : ''}
+  ${settings.show_terms && (inv.terms_and_conditions || settings.default_terms) ? `<div style="margin-top:14px;font-size:10px;color:#6b7280;line-height:1.55;white-space:pre-wrap;padding:10px 12px;border:1px solid #e5e7eb;border-radius:6px"><span style="font-weight:600;color:#374151;display:block;margin-bottom:4px">Terms &amp; Conditions</span>${String((inv.terms_and_conditions as string) || settings.default_terms || '')}</div>` : ''}
+  ${qrBlockFooter(settings)}
+  ${sigHtml ? `<div style="display:flex;justify-content:flex-end;margin-top:28px;padding-top:8px">${sigHtml}</div>` : ''}
 `)}
 ${sec('legal', (settings.show_legal_note ?? true) ? `<div style="margin-top:16px;text-align:center;font-size:9px;color:#9ca3af">Computer generated invoice. This is a valid tax invoice.</div>` : '')}
 </div></body></html>`
@@ -3478,6 +3696,9 @@ export function generateInvoiceHtml(
   // it is deliberate HTML, sanitised by the server on save and on read. See htmlSafety.ts.
   const inv = escapeDocData(rawInv)
   const s: InvoiceSettings = escapeDocData({ ...DEFAULT_INVOICE_SETTINGS, ...rawSettings })
+  if (showAmountInWordsEnabled(s) && normalizeInvoiceTemplateId(s.template) === REFERENCE_GST_TEMPLATE_ID && !s.amount_in_words_position) {
+    s.amount_in_words_position = 'footer'
+  }
   const qrImage = typeof rawInv.einvoice_qr_image === 'string' && rawInv.einvoice_qr_image.startsWith('data:image/')
     ? rawInv.einvoice_qr_image
     : ''
@@ -3555,16 +3776,19 @@ export async function buildInvoiceDocumentHtml(
     image_url: itemDataUrls[i] || (it.image_url as string) || '',
   }))
 
+  const logoSrc = s.show_logo !== false && rawLogo ? documentImageSrc(rawLogo, logoDataUrl) : ''
+  const sigSrc = s.show_signature && rawSig ? documentImageSrc(rawSig, sigDataUrl) : ''
+
   const enriched: InvoiceSettings = {
     ...s,
-    logo_url: logoDataUrl || undefined,
-    signature_url: sigDataUrl || undefined,
+    logo_url: logoSrc || s.logo_url,
+    signature_url: sigSrc || s.signature_url,
     qr_code_url: qrDataUrl || s.qr_code_url,
   }
 
   return mergeInvoiceTemplatePages(
     generateInvoiceHtml(
-      { ...inv, vendor_logo_url: logoDataUrl || inv.vendor_logo_url, items: enrichedItems },
+      { ...inv, vendor_logo_url: logoSrc || inv.vendor_logo_url, items: enrichedItems },
       enriched,
       '',
     ),
@@ -3619,22 +3843,18 @@ export async function buildInvoicePreviewHtml(
     s.show_qr_code && rawQr ? fetchAsDataUrl(rawQr) : Promise.resolve(''),
   ])
 
+  const logoSrc = s.show_logo !== false && rawLogo ? documentImageSrc(rawLogo, logoDataUrl) : ''
   const previewSettings: InvoiceSettings = { ...s }
-  if (s.show_logo !== false && rawLogo) {
-    previewSettings.logo_url = logoDataUrl || ''
-    if (!logoDataUrl) previewSettings.show_logo = false
-  }
+  if (logoSrc) previewSettings.logo_url = logoSrc
   if (s.show_signature && rawSig) {
-    previewSettings.signature_url = sigDataUrl || ''
-    if (!sigDataUrl) previewSettings.show_signature = false
+    previewSettings.signature_url = documentImageSrc(rawSig, sigDataUrl)
   }
-  if (s.show_qr_code && rawQr) {
-    previewSettings.qr_code_url = qrDataUrl || ''
-    if (!qrDataUrl) previewSettings.show_qr_code = false
+  if (s.show_qr_code && rawQr && qrDataUrl) {
+    previewSettings.qr_code_url = qrDataUrl
   }
 
   return generateInvoiceHtml(
-    { ...inv, vendor_logo_url: logoDataUrl || inv.vendor_logo_url },
+    { ...inv, vendor_logo_url: logoSrc || inv.vendor_logo_url },
     previewSettings,
     backendApiBase,
   )
@@ -3653,10 +3873,7 @@ export function mergeInvoiceTemplatePages(
   // Always rebuild page 1 from the live generator for print/PDF; editor keeps stored HTML for typing.
   const refreshed = refreshStoredFirstPage(stored, generatedHtml)
   if (editable) {
-    if (countOfferPages(stored) > 1) {
-      return wrapStoredDocumentPages(refreshed, true)
-    }
-    return wrapStoredDocumentPages(stored, true)
+    return wrapStoredDocumentPages(refreshed, true)
   }
   return mergeStoredPagesForPrint(generatedHtml, refreshed)
 }

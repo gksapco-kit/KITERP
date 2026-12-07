@@ -231,3 +231,56 @@ describe('generateInvoiceHtml escapes customer- and vendor-typed data', () => {
     expect(JSON.stringify(inv)).toBe(before)
   })
 })
+
+describe('amount in words', () => {
+  const baseInv = (): Record<string, unknown> => ({
+    invoice_number: 'INV-1',
+    created_at: '2026-01-01',
+    vendor_name: 'Test Co',
+    customer_name: 'Client',
+    subtotal: 1000,
+    total_tax: 180,
+    total: 1180,
+    items: [{ name: 'Item', qty: 1, rate: 1000, total: 1000 }],
+  })
+
+  it('renders footer block on Professional GST when enabled (including unset flag)', () => {
+    const html = generateInvoiceHtml(baseInv(), {
+      template: 'taxcompliance',
+      show_amount_in_words: undefined,
+    } as InvoiceSettings, '')
+    expect(html).toContain('inv-amount-in-words')
+    expect(html).toMatch(/Eleven Hundred|Eighteen Hundred|Thousand/i)
+  })
+
+  it('omits words when explicitly disabled', () => {
+    const html = generateInvoiceHtml(baseInv(), {
+      template: 'taxcompliance',
+      show_amount_in_words: false,
+    } as InvoiceSettings, '')
+    expect(html).not.toContain('inv-amount-in-words')
+  })
+
+  it('shows one line under Received Amount on Classic', () => {
+    const html = generateInvoiceHtml(
+      {
+        ...baseInv(),
+        total: 7239.5,
+        amount_paid: 7239.5,
+        balance_due: 0,
+      },
+      {
+        template: 'classic',
+        show_amount_in_words: true,
+        show_amount_paid: true,
+        amount_paid_label: 'Received Amount',
+        amount_in_words_trailing_only: false,
+      } as InvoiceSettings,
+      '',
+    )
+    expect(html).toContain('inv-amount-in-words')
+    expect(html).toMatch(/Received Amount[\s\S]*Seven Thousand[\s\S]*Two Hundred[\s\S]*Thirty Nine/i)
+    expect(html).toMatch(/Fifty Paise/i)
+    expect(html).not.toMatch(/Total Amount \(in words\)/i)
+  })
+})

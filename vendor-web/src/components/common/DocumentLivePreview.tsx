@@ -12,6 +12,8 @@ import {
 
 const DEFAULT_SCALE = 1
 const DEFAULT_WIDTH = A4_SHEET_WIDTH_PX
+const PREVIEW_PAD_X = 16
+const MIN_FIT_SCALE = 0.32
 
 export const DocumentLivePreview = memo(function DocumentLivePreview({
   html,
@@ -51,12 +53,15 @@ export const DocumentLivePreview = memo(function DocumentLivePreview({
   /** Factory for a new A4 page HTML fragment (full .page div). */
   createBlankPage?: (nextPageNumber: number) => string
 }) {
-  const scale = previewScale ?? (documentWidth < 400 ? 1 : DEFAULT_SCALE)
   const thermal = paperSize === '2inch' || paperSize === '3inch' || paperSize === '4inch'
-  const sheetContainerWidth = containerWidth ?? (thermal ? undefined : `${documentWidth}px`)
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const [frameHeight, setFrameHeight] = useState(480)
+  const [containerFitScale, setContainerFitScale] = useState(1)
+  const maxScale = previewScale ?? DEFAULT_SCALE
+  const scale = thermal || documentWidth < 400
+    ? 1
+    : Math.min(maxScale, containerFitScale)
   const lastHtmlRef = useRef('')
   const skipReloadRef = useRef(false)
   const syncTimerRef = useRef<number | null>(null)
@@ -70,6 +75,25 @@ export const DocumentLivePreview = memo(function DocumentLivePreview({
       setSelectedPage(Math.max(1, pageCount))
     }
   }, [pageCount, selectedPage])
+
+  /** Shrink the sheet to the preview column width so nothing is clipped horizontally. */
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || thermal || documentWidth < 400) {
+      setContainerFitScale(1)
+      return
+    }
+    const update = () => {
+      const available = el.clientWidth - PREVIEW_PAD_X
+      if (available <= 0) return
+      const fit = Math.min(1, Math.max(MIN_FIT_SCALE, available / documentWidth))
+      setContainerFitScale(fit)
+    }
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [documentWidth, thermal])
 
   const scrollToPage = useCallback((pageNum: number) => {
     const doc = iframeRef.current?.contentDocument
@@ -127,7 +151,12 @@ export const DocumentLivePreview = memo(function DocumentLivePreview({
     } else {
       h = doc.documentElement.scrollHeight || doc.body.scrollHeight
     }
-    setFrameHeight(Math.max(120, h + 8))
+    const scrollH = Math.max(
+      doc.body.scrollHeight,
+      doc.documentElement.scrollHeight,
+      h,
+    )
+    setFrameHeight(Math.max(120, scrollH + 12))
   }, [selectedPage, documentWidth, thermal])
 
   const syncBodyFromPreview = useCallback((commit = false) => {
@@ -266,9 +295,12 @@ export const DocumentLivePreview = memo(function DocumentLivePreview({
     setSelectedPage(prev => Math.min(prev, Math.max(1, pageCount - 1)))
   }
 
+  const displayWidthPx = Math.ceil(documentWidth * scale)
+  const sheetContainerWidth = containerWidth ?? (thermal ? undefined : `${displayWidthPx}px`)
   const scaledWidth = sheetContainerWidth ?? '100%'
-  const scaledHeight = scale < 1 && sheetContainerWidth ? Math.ceil(frameHeight * scale) : frameHeight
+  const scaledHeight = Math.ceil(frameHeight * scale)
   const multiPage = pageCount > 1
+  const useTransformScale = scale !== 1
 
   return (
     <div className="min-w-0 space-y-3 lg:sticky lg:top-4 lg:self-start">
@@ -379,7 +411,7 @@ export const DocumentLivePreview = memo(function DocumentLivePreview({
       <div
         ref={scrollRef}
         className={sheetContainerWidth
-          ? 'border rounded-xl overflow-auto bg-gray-100 min-h-[560px] max-h-[85vh] flex items-start justify-center py-3 px-2 relative'
+          ? 'border rounded-xl overflow-auto bg-gray-100 min-h-[560px] max-h-[85vh] flex items-start justify-start py-3 px-2 relative'
           : 'border rounded-xl overflow-auto bg-white min-h-[560px] max-h-[85vh] w-full relative'}
       >
         {!html ? (
@@ -389,7 +421,7 @@ export const DocumentLivePreview = memo(function DocumentLivePreview({
           </div>
         ) : (
           <div
-            className={`relative ${sheetContainerWidth ? 'mx-auto shrink-0 shadow-lg rounded-lg bg-white overflow-hidden' : 'w-full bg-white overflow-hidden'}`}
+            className={`relative ${sheetContainerWidth ? 'mx-auto shrink-0 shadow-lg rounded-lg bg-white overflow-visible' : 'w-full bg-white overflow-hidden'}`}
             style={{
               width: scaledWidth,
               height: scaledHeight,
@@ -408,7 +440,7 @@ export const DocumentLivePreview = memo(function DocumentLivePreview({
             )}
             <div
               style={
-                scale < 1
+                useTransformScale
                   ? {
                     width: documentWidth,
                     height: frameHeight,
