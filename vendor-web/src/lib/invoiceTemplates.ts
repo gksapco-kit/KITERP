@@ -1228,6 +1228,101 @@ type CustomerMasterSlice = {
   default_address_index?: number | null
 }
 
+export type CatalogThumbnailSource = {
+  name?: string
+  image_url?: string | null
+  images?: Array<{ url?: string; is_primary?: boolean; media_type?: string }>
+  variants?: Array<{
+    id?: string
+    media?: Array<{ url?: string; is_primary?: boolean; media_type?: string }>
+  }>
+}
+
+function lineItemCatalogNameKey(name: string): string {
+  return String(name || '').split('—')[0].split(' - ')[0].trim().toLowerCase()
+}
+
+/** Primary product/service thumbnail (variant media first when ``variantId`` set). */
+export function resolveCatalogThumbnailUrl(
+  source: CatalogThumbnailSource | null | undefined,
+  variantId?: string | null,
+): string {
+  if (!source) return ''
+  if (variantId && Array.isArray(source.variants)) {
+    const variant = source.variants.find(v => v.id === variantId)
+    const media = variant?.media || []
+    const vImgs = media.filter(m => m.url && (m.media_type || 'image') === 'image')
+    const vPick = vImgs.find(m => m.is_primary) || vImgs[0]
+    if (vPick?.url) return vPick.url
+  }
+  const images = source.images || []
+  const rows = images.filter(img => img.url && (img.media_type || 'image') === 'image')
+  const primary = rows.find(i => i.is_primary) || rows[0]
+  if (primary?.url) return primary.url
+  return String(source.image_url || '').trim()
+}
+
+type ProductCatalogSlice = CatalogThumbnailSource
+type CatalogThumbRow = CatalogThumbnailSource & { id?: string }
+
+async function enrichInvoiceLineItemImages(
+  items: InvData[],
+  loadProduct?: (productId: string) => Promise<ProductCatalogSlice>,
+  catalog?: CatalogThumbRow[],
+): Promise<InvData[]> {
+  if (!items.length) return items
+  const cache = new Map<string, string>()
+  const byName = new Map<string, CatalogThumbRow>()
+  for (const c of catalog || []) {
+    const key = lineItemCatalogNameKey(String(c.name || ''))
+    if (key && !byName.has(key)) byName.set(key, c)
+  }
+  const out: InvData[] = []
+  for (const it of items) {
+    const existing = String(it.image_url || it.image || '').trim()
+    if (existing) {
+      out.push(it)
+      continue
+    }
+    const variantId = it.variant_id as string | undefined
+    let pid = String(it.product_id || '').trim()
+    let catalogHit: CatalogThumbRow | undefined
+    if (!pid) {
+      const key = lineItemCatalogNameKey(String(it.name || ''))
+      catalogHit = key ? byName.get(key) : undefined
+      if (catalogHit?.id) pid = String(catalogHit.id)
+    }
+    if (!pid && catalogHit) {
+      const url = resolveCatalogThumbnailUrl(catalogHit, variantId)
+      if (url) {
+        out.push({ ...it, image_url: url })
+        continue
+      }
+    }
+    if (!pid) {
+      out.push(it)
+      continue
+    }
+    let url = cache.get(pid)
+    if (url === undefined) {
+      if (catalogHit) {
+        url = resolveCatalogThumbnailUrl(catalogHit, variantId)
+      }
+      if (!url && loadProduct) {
+        try {
+          const product = await loadProduct(pid)
+          url = resolveCatalogThumbnailUrl(product, variantId)
+        } catch {
+          url = ''
+        }
+      }
+      cache.set(pid, url || '')
+    }
+    out.push(url ? { ...it, image_url: url, product_id: pid } : it)
+  }
+  return out
+}
+
 function pickCustomerBillingFromMaster(c: CustomerMasterSlice): Record<string, string> | undefined {
   const fromBill = normalizeInvoiceBillingAddress(c.billing_address || undefined)
   if (fromBill) return fromBill
@@ -1836,10 +1931,17 @@ function invoiceItemsSection(
   </table>`
 }
 
+function lineItemImageSrc(it: InvData): string {
+  const url = String(it.image_url || it.image || '').trim()
+  if (!url) return ''
+  if (url.startsWith('data:') || url.startsWith('blob:')) return url
+  return browserDisplayUrl(url) || resolveMediaUrl(url)
+}
+
 function itemThumb(it: InvData): string {
-  const url = (it.image_url || it.image || '') as string
-  if (!url) return `<div style="width:40px;height:40px;border-radius:6px;background:#f3f4f6;border:1px solid #e5e7eb;flex-shrink:0"></div>`
-  return `<img src="${resolveMediaUrl(url)}" style="width:40px;height:40px;border-radius:6px;object-fit:cover;border:1px solid #e5e7eb;flex-shrink:0;display:block" crossorigin="anonymous"/>`
+  const src = lineItemImageSrc(it)
+  if (!src) return `<div style="width:40px;height:40px;border-radius:6px;background:#f3f4f6;border:1px solid #e5e7eb;flex-shrink:0"></div>`
+  return `<img src="${src}" style="width:40px;height:40px;border-radius:6px;object-fit:cover;border:1px solid #e5e7eb;flex-shrink:0;display:block" crossorigin="anonymous"/>`
 }
 
 function itemRows(items: InvData[], settings: InvoiceSettings, color: string, cellPad = INV_TABLE_CELL_PAD): string {
@@ -4144,6 +4246,9 @@ export function generateInvoiceHtml(
  */
 export type BuildInvoiceDocumentOpts = {
   loadCustomer?: (customerId: string) => Promise<CustomerMasterSlice>
+  loadProduct?: (productId: string) => Promise<CatalogThumbnailSource>
+  /** Product list for name → thumbnail fallback on older invoice lines. */
+  loadProductCatalog?: () => Promise<CatalogThumbRow[]>
   /** Template editor: editable preview wrapper + optional unsaved page HTML. */
   mergeEditable?: boolean
   templatePagesHtmlOverride?: string
@@ -4164,23 +4269,32 @@ export async function buildInvoiceDocumentHtml(
   const rawLogo = resolveInvoiceTemplateLogoPath(s, inv.vendor_logo_url as string, inv)
   const rawSig = s.signature_url || ''
   const rawQr = (s.qr_code_url || '').trim()
-  const items = (inv.items as InvData[]) || []
   const needItemImages = s.show_product_images || s.template === 'visual'
+  let items = (inv.items as InvData[]) || []
+  if (needItemImages) {
+    const catalog = opts.loadProductCatalog ? await opts.loadProductCatalog().catch(() => []) : undefined
+    items = await enrichInvoiceLineItemImages(items, opts.loadProduct, catalog)
+  }
 
   const [logoDataUrl, sigDataUrl, qrDataUrl, ...itemDataUrls] = await Promise.all([
     s.show_logo !== false && rawLogo ? fetchAsDataUrl(rawLogo) : Promise.resolve(''),
     s.show_signature && rawSig ? fetchAsDataUrl(rawSig) : Promise.resolve(''),
     s.show_qr_code && rawQr ? fetchAsDataUrl(rawQr) : Promise.resolve(''),
     ...items.map(it => {
-      const url = (it.image_url || it.image || '') as string
-      return needItemImages && url ? fetchAsDataUrl(url).catch(() => '') : Promise.resolve('')
+      const raw = String(it.image_url || it.image || '').trim()
+      const fetchUrl = raw ? (browserDisplayUrl(raw) || resolveMediaUrl(raw)) : ''
+      return needItemImages && fetchUrl ? fetchAsDataUrl(fetchUrl).catch(() => '') : Promise.resolve('')
     }),
   ])
 
-  const enrichedItems = items.map((it, i) => ({
-    ...it,
-    image_url: itemDataUrls[i] || (it.image_url as string) || '',
-  }))
+  const enrichedItems = items.map((it, i) => {
+    const raw = String(it.image_url || it.image || '').trim()
+    const dataUrl = itemDataUrls[i] || ''
+    return {
+      ...it,
+      image_url: raw ? documentImageSrc(raw, dataUrl) : '',
+    }
+  })
 
   const logoSrc = s.show_logo !== false && rawLogo ? documentImageSrc(rawLogo, logoDataUrl) : ''
   const sigSrc = s.show_signature && rawSig ? documentImageSrc(rawSig, sigDataUrl) : ''
@@ -4220,10 +4334,11 @@ export async function printInvoice(
   inv: InvData,
   settings: Partial<InvoiceSettings>,
   backendApiBase = '',
+  opts: BuildInvoiceDocumentOpts = {},
 ): Promise<void> {
   const s = { ...DEFAULT_INVOICE_SETTINGS, ...settings }
   const html = invoiceDocumentHtmlForExport(
-    await buildInvoiceDocumentHtml(inv, s, backendApiBase),
+    await buildInvoiceDocumentHtml(inv, s, backendApiBase, opts),
     s.paper_size,
   )
   openPrintWindow(html)

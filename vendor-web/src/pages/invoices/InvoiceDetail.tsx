@@ -63,9 +63,6 @@ interface LineItem {
   tax_rate: number
 }
 
-async function printWithTemplate(inv: Record<string, unknown>, invSettings: InvoiceSettings) {
-  await printInvoice(inv, invSettings)
-}
 
 
 function InfoRow({ icon: Icon, label, value, compact }: { icon: React.ElementType; label: string; value?: string | null; compact?: boolean }) {
@@ -800,6 +797,16 @@ export default function InvoiceDetail() {
     [],
   )
 
+  const loadProductForDocument = useCallback(
+    (productId: string) => vendorApi.getProduct(productId),
+    [],
+  )
+
+  const loadProductCatalogForDocument = useCallback(
+    () => vendorApi.listProducts({ size: 500 }).then(r => (r.items ?? []) as Array<Record<string, unknown>>),
+    [],
+  )
+
   const handleDownloadPdf = useCallback(async () => {
     if (!inv || settingsLoading || pdfBusyRef.current) return
     pdfBusyRef.current = true
@@ -807,7 +814,11 @@ export default function InvoiceDetail() {
     const s = fullLayoutInvoiceSettings(record, resolveDocSettings(record, effectiveSettings(record)))
     flushSync(() => setPdfDownloading(true))
     try {
-      await downloadInvoiceWithTemplate(record, s, '', { loadCustomer: loadCustomerForDocument })
+      await downloadInvoiceWithTemplate(record, s, '', {
+        loadCustomer: loadCustomerForDocument,
+        loadProduct: loadProductForDocument,
+        loadProductCatalog: loadProductCatalogForDocument,
+      })
       toast.success('PDF downloaded')
     } catch {
       toast.error('Could not download PDF — try Print → Save as PDF')
@@ -815,7 +826,18 @@ export default function InvoiceDetail() {
       setPdfDownloading(false)
       pdfBusyRef.current = false
     }
-  }, [inv, settingsLoading, effectiveSettings, loadCustomerForDocument])
+  }, [inv, settingsLoading, effectiveSettings, loadCustomerForDocument, loadProductForDocument, loadProductCatalogForDocument])
+
+  const handlePrint = useCallback(async () => {
+    if (!inv || settingsLoading) return
+    const record = inv as Record<string, unknown>
+    const s = fullLayoutInvoiceSettings(record, resolveDocSettings(record, effectiveSettings(record)))
+  await printInvoice(record, s, '', {
+      loadCustomer: loadCustomerForDocument,
+      loadProduct: loadProductForDocument,
+      loadProductCatalog: loadProductCatalogForDocument,
+    })
+  }, [inv, settingsLoading, effectiveSettings, loadCustomerForDocument, loadProductForDocument, loadProductCatalogForDocument])
 
   useEffect(() => {
     if (!inv || settingsLoading) {
@@ -830,6 +852,8 @@ export default function InvoiceDetail() {
       try {
         const html = await buildInvoiceDocumentHtml(invRecord, s, '', {
           loadCustomer: loadCustomerForDocument,
+          loadProduct: loadProductForDocument,
+          loadProductCatalog: loadProductCatalogForDocument,
         })
         if (cancelled) return
         setPreviewHtml(html)
@@ -841,7 +865,7 @@ export default function InvoiceDetail() {
     }
     run()
     return () => { cancelled = true }
-  }, [inv, settingsLoading, effectiveSettings, loadCustomerForDocument])
+  }, [inv, settingsLoading, effectiveSettings, loadCustomerForDocument, loadProductForDocument, loadProductCatalogForDocument])
 
   const startEditing = useCallback(() => {
     if (!inv || !canEditInvoice) return
@@ -1039,7 +1063,7 @@ export default function InvoiceDetail() {
           ) : null}
           <Button variant="outline" size="sm" className="h-8 shrink-0 text-xs px-3"
             disabled={settingsLoading}
-            onClick={() => printWithTemplate(invRecord, docSettings)}>
+            onClick={() => void handlePrint()}>
             {settingsLoading ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <Printer className="w-3.5 h-3.5 mr-1.5" />} Print
           </Button>
           <Button variant="outline" size="sm" className="h-8 shrink-0 text-xs px-3" onClick={() => {
@@ -1702,7 +1726,7 @@ export default function InvoiceDetail() {
             actionsDisabled={settingsLoading}
             downloadLoading={pdfDownloading}
             freezeFitScale={pdfDownloading}
-            onPrint={() => printWithTemplate(invRecord, docSettings)}
+            onPrint={() => void handlePrint()}
             onDownload={() => void handleDownloadPdf()}
             compact
             focus={panelFocus}

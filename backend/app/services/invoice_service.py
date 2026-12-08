@@ -3,6 +3,7 @@ import uuid
 from decimal import Decimal
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func as sqlfunc, and_, or_
+from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import date, datetime, timezone
 import math
@@ -11,6 +12,8 @@ from app.models.invoice import Invoice
 from app.models.vendor import Vendor
 from app.models.order import Order
 from app.models.customer import Customer
+from app.models.vendor_product import Product
+from app.services.product_media import resolve_line_item_thumbnail
 from app.models.pos import POSTransaction
 from app.models.booking import Booking
 from app.services.store_resolver import (
@@ -296,7 +299,7 @@ class InvoiceService:
             total_taxable += taxable
             line_tax = cgst_amt + sgst_amt + igst_amt
 
-            computed.append({
+            row = {
                 "name": item.get("name", ""),
                 "description": item.get("description"),
                 "hsn_sac": item.get("hsn_sac"),
@@ -312,9 +315,56 @@ class InvoiceService:
                 "igst_amt": float(igst_amt),
                 "tax_rate": user_tax_rate,
                 "total": float(taxable + line_tax),
-            })
+            }
+            for key in ("image_url", "product_id", "variant_id", "service_id"):
+                if item.get(key) not in (None, ""):
+                    row[key] = item.get(key)
+            computed.append(row)
 
         return computed, float(total_taxable), float(total_cgst), float(total_sgst), float(total_igst)
+
+    async def _lookup_product_image_url(
+        self,
+        vendor_id: UUID,
+        product_id: str,
+        variant_id: str | None = None,
+    ) -> str | None:
+        try:
+            pid = UUID(str(product_id))
+        except (TypeError, ValueError):
+            return None
+        result = await self.db.execute(
+            select(Product)
+            .where(Product.id == pid, Product.vendor_id == vendor_id)
+            .options(selectinload(Product.images), selectinload(Product.variants))
+        )
+        product = result.scalar_one_or_none()
+        if not product:
+            return None
+        return resolve_line_item_thumbnail(product, variant_id)
+
+    async def _enrich_raw_items_with_images(self, vendor_id: UUID, raw_items: list) -> list:
+        """Fill ``image_url`` from catalog when the client sent ``product_id`` but no image."""
+        out: list = []
+        cache: dict[str, str | None] = {}
+        for raw in raw_items or []:
+            item = dict(raw) if isinstance(raw, dict) else raw
+            if item.get("image_url"):
+                out.append(item)
+                continue
+            pid = item.get("product_id")
+            if not pid:
+                out.append(item)
+                continue
+            vid = item.get("variant_id")
+            cache_key = f"{pid}:{vid or ''}"
+            if cache_key not in cache:
+                cache[cache_key] = await self._lookup_product_image_url(vendor_id, pid, vid)
+            url = cache.get(cache_key)
+            if url:
+                item["image_url"] = url
+            out.append(item)
+        return out
 
     def _rollup_line_and_charge_tax(
         self,
@@ -347,7 +397,7 @@ class InvoiceService:
         for item in stored_items or []:
             if not isinstance(item, dict):
                 continue
-            raw.append({
+            row = {
                 "name": item.get("name", ""),
                 "description": item.get("description"),
                 "hsn_sac": item.get("hsn_sac"),
@@ -355,7 +405,11 @@ class InvoiceService:
                 "rate": item.get("rate", 0),
                 "discount": item.get("discount", 0),
                 "tax_rate": item.get("tax_rate", 0),
-            })
+            }
+            for key in ("image_url", "product_id", "variant_id"):
+                if item.get(key) not in (None, ""):
+                    row[key] = item.get(key)
+            raw.append(row)
         return raw
 
     async def create_invoice(
@@ -387,7 +441,7 @@ class InvoiceService:
         is_inter_state = data.get("is_inter_state", False)
         vendor_gst = bool(vendor.gstin)
 
-        raw_items = data.get("items", [])
+        raw_items = await self._enrich_raw_items_with_images(vendor_id, data.get("items", []))
         additional_charges = _normalize_invoice_additional_charges(data.get("additional_charges"))
         computed_items, taxable, cgst, sgst, igst = self._rollup_line_and_charge_tax(
             raw_items, additional_charges, is_inter_state, vendor_gst, invoice_type
@@ -564,6 +618,7 @@ class InvoiceService:
             vendor_result = await self.db.execute(select(Vendor).where(Vendor.id == vendor_id))
             vendor = vendor_result.scalar_one_or_none()
             raw_items = data.get("items") or self._raw_items_from_stored(invoice.items or [])
+            raw_items = await self._enrich_raw_items_with_images(vendor_id, raw_items)
             charges = (
                 _normalize_invoice_additional_charges(data.get("additional_charges"))
                 if "additional_charges" in data
@@ -843,7 +898,7 @@ class InvoiceService:
             sgst_amt = round(taxable * half / 100, 2) if not is_inter_state else 0
             igst_amt = round(taxable * tax_rate / 100, 2) if is_inter_state else 0
 
-            invoice_items.append({
+            line = {
                 "name": item.get("name", ""),
                 "description": None,
                 "hsn_sac": item.get("hsn_sac") or item.get("hsn_code") or item.get("sac_code"),
@@ -859,7 +914,16 @@ class InvoiceService:
                 "igst_amt": float(igst_amt),
                 "tax_rate": tax_rate,
                 "total": float(taxable + cgst_amt + sgst_amt + igst_amt),
-            })
+            }
+            if item.get("image_url"):
+                line["image_url"] = item.get("image_url")
+            if item.get("product_id"):
+                line["product_id"] = str(item.get("product_id"))
+            if item.get("variant_id"):
+                line["variant_id"] = str(item.get("variant_id"))
+            invoice_items.append(line)
+
+        invoice_items = await self._enrich_raw_items_with_images(order.vendor_id, invoice_items)
 
         invoice_number, fy, seq = await self._allocate_invoice_number(vendor, order.vendor_id, "invoice")
 

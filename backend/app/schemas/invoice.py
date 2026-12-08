@@ -43,6 +43,9 @@ class InvoiceLineItem(BaseModel):
     rate: float = Field(ge=0)
     discount: float = 0
     tax_rate: float = 0  # overall tax rate (e.g. 18 for 18%)
+    image_url: Optional[str] = None
+    product_id: Optional[str] = None
+    variant_id: Optional[str] = None
 
 
 class InvoiceAdditionalCharge(BaseModel):

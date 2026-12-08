@@ -48,6 +48,7 @@ import { ThemeSelect } from '@/components/common/ThemeSelect'
 import type { InvoiceSettings } from '@/lib/invoiceTemplates'
 import { COUNTRIES } from '@/data/countries'
 import { previewDocumentNumber } from '@/lib/invoiceNumberPreview'
+import { resolveCatalogThumbnailUrl } from '@/lib/invoiceTemplates'
 import { useAuthStore } from '@/stores/authStore'
 import {
   invoiceBadgeClass,
@@ -748,6 +749,7 @@ interface CatalogueVariant {
   tax_rate?: number
   hsn_code?: string
   is_active?: boolean
+  media?: Array<{ url?: string; is_primary?: boolean; media_type?: string }>
 }
 
 interface CatalogueItem {
@@ -757,6 +759,8 @@ interface CatalogueItem {
   hsn_sac?: string
   price?: number
   tax_rate?: number
+  image_url?: string
+  images?: Array<{ url?: string; is_primary?: boolean; media_type?: string }>
   variants?: CatalogueVariant[]
 }
 
@@ -787,6 +791,7 @@ type LineItemDraft = {
   product_id?: string
   variant_id?: string
   kind?: 'product' | 'service'
+  image_url?: string
 }
 
 const VARIANT_NOTE_TAG = '[Variant note]'
@@ -1066,6 +1071,7 @@ function ItemSearchRow({
         product_id: c.id,
         variant_id: undefined,
         kind: 'product',
+        image_url: resolveCatalogThumbnailUrl(c),
       })
       setVariantPickFor(c)
       return
@@ -1091,6 +1097,7 @@ function ItemSearchRow({
       product_id: c.kind === 'product' ? c.id : undefined,
       variant_id: chosen?.id,
       kind: c.kind,
+      image_url: resolveCatalogThumbnailUrl(c, chosen?.id),
     })
     setVariantPickFor(null)
     setOpen(false)
@@ -1934,6 +1941,7 @@ export function CreateInvoiceModal({
       hsn_sac: p.hsn_code || '',
       price: p.price ?? p.selling_price ?? 0,
       tax_rate: p.tax_rate ?? p.gst_rate ?? 18,
+      images: p.images,
       variants: (p.variants || []).map((v: any) => ({
         id: v.id,
         name: v.name,
@@ -1942,11 +1950,13 @@ export function CreateInvoiceModal({
         tax_rate: v.tax_rate ?? v.gst_rate ?? p.tax_rate ?? p.gst_rate ?? 18,
         hsn_code: v.hsn_code || p.hsn_code || '',
         is_active: v.is_active !== false,
+        media: v.media,
       })),
     }))
     const svcs = (servicesData?.items ?? []).map((s: any) => ({
       id: s.id, name: s.name, kind: 'service' as const,
       hsn_sac: s.sac_code || s.hsn_sac || '',
+      image_url: s.image_url || '',
       // Match Services list: resolve from price / range / plans (not only top-level price)
       price: resolveServiceDisplayAmount(s),
       tax_rate: s.tax_rate ?? s.gst_rate ?? 18,
@@ -2231,6 +2241,9 @@ export function CreateInvoiceModal({
           rate: row.rate,
           discount: row.discount,
           tax_rate: row.tax_rate,
+          ...(row.image_url ? { image_url: row.image_url } : {}),
+          ...(row.product_id ? { product_id: row.product_id } : {}),
+          ...(row.variant_id ? { variant_id: row.variant_id } : {}),
         })),
         additional_charges: invoiceAdditionalChargesForSave(additionalCharges),
         discount_amount: discountAmount,
