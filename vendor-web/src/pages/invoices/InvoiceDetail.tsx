@@ -31,6 +31,7 @@ import {
   printInvoice,
   buildInvoiceDocumentHtml,
   downloadInvoiceWithTemplate,
+  preloadPdfEngine,
   DEFAULT_INVOICE_SETTINGS,
   DEFAULT_QUOTATION_SETTINGS,
   type InvData,
@@ -814,6 +815,7 @@ export default function InvoiceDetail() {
     flushSync(() => setPdfDownloading(true))
     try {
       await downloadInvoiceWithTemplate(record, s, '', {
+        prebuiltHtml: previewHtml || undefined,
         loadCustomer: loadCustomerForDocument,
         loadProduct: loadProductForDocument,
         loadProductCatalog: loadProductCatalogForDocument,
@@ -825,7 +827,7 @@ export default function InvoiceDetail() {
       setPdfDownloading(false)
       pdfBusyRef.current = false
     }
-  }, [inv, settingsLoading, effectiveSettings, loadCustomerForDocument, loadProductForDocument, loadProductCatalogForDocument])
+  }, [inv, settingsLoading, effectiveSettings, previewHtml, loadCustomerForDocument, loadProductForDocument, loadProductCatalogForDocument])
 
   const handlePrint = useCallback(async () => {
     if (!inv || settingsLoading) return
@@ -856,6 +858,7 @@ export default function InvoiceDetail() {
         })
         if (cancelled) return
         setPreviewHtml(html)
+        preloadPdfEngine()
       } catch {
         if (!cancelled) setPreviewHtml('')
       } finally {

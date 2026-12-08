@@ -94,6 +94,60 @@ def is_document_asset(url) -> bool:
 _DATA_URL = re.compile(r"data:image/(?:png|jpeg|webp);base64,([A-Za-z0-9+/=\s]+)", re.IGNORECASE)
 
 
+# Folders readable for client-side PDF/print embedding (server reads from S3/disk — no browser CORS).
+_PRINT_EMBED_PREFIXES = (
+    "vendor-logos/",
+    "vendor-document-logos/",
+    "vendor-signatures/",
+    "vendor-qr-codes/",
+    "products/",
+)
+PRINT_EMBED_MAX_BYTES = 5 * 1024 * 1024
+
+
+def print_embed_storage_key(url: str) -> Optional[str]:
+    """Storage object key when ``url`` points at our uploads/CDN and is safe to read for print."""
+    if not isinstance(url, str) or not url or len(url) > _MAX_URL_LEN:
+        return None
+    tail = _storage_tail(url)
+    if tail:
+        if any(part == ".." for part in tail.split("/")):
+            return None
+        if any(tail.startswith(prefix) for prefix in _PRINT_EMBED_PREFIXES):
+            return tail
+    fs = get_file_service()
+    key = fs.url_to_key(url) if hasattr(fs, "url_to_key") else None
+    if not key or any(part == ".." for part in key.split("/")):
+        return None
+    if any(key.startswith(prefix) for prefix in _PRINT_EMBED_PREFIXES):
+        return key
+    return None
+
+
+async def load_print_embed_image(url: str) -> Optional[Tuple[bytes, str]]:
+    """Image bytes + MIME for PDF html embedding; None if URL is not allowed or missing."""
+    if not isinstance(url, str) or not url.strip():
+        return None
+    url = url.strip()
+
+    body = await load_document_image(url, allow_company_logo=True)
+    if body:
+        sniffed = sniff_image(body)
+        if sniffed:
+            return body, sniffed[1]
+
+    key = print_embed_storage_key(url)
+    if not key:
+        return None
+    raw = await get_file_service().read_bytes(key)
+    if not raw or len(raw) > PRINT_EMBED_MAX_BYTES:
+        return None
+    sniffed = sniff_image(raw)
+    if not sniffed:
+        return None
+    return raw, sniffed[1]
+
+
 async def load_document_image(url, *, allow_company_logo: bool = False) -> Optional[bytes]:
     """Raw bytes of a template image, or None if it is missing / not something we may read.
 

@@ -23,7 +23,12 @@ from app.main import app
 from app.models.invoice import Invoice
 from app.models.vendor_user import VendorUser
 from app.services.document_assets import (
-    company_logo_key, document_asset_key, is_document_asset, load_document_image,
+    company_logo_key,
+    document_asset_key,
+    is_document_asset,
+    load_document_image,
+    load_print_embed_image,
+    print_embed_storage_key,
 )
 from app.services.file_service import FileService
 from app.utils.pdf_generator import (
@@ -391,6 +396,23 @@ async def test_load_document_image_data_urls_and_content_checks(storage, monkeyp
     storage.files[f"vendor-signatures/{HEX}.png"] = b"\x89PNG\r\n\x1a\n" + b"0" * (assets_mod.MAX_DOCUMENT_ASSET_BYTES + 1)
     assert await load_document_image(f"/uploads/vendor-signatures/{HEX}.png") is None            # too big
     assert await load_document_image(f"/uploads/vendor-signatures/{HEX}.png") is None
+
+
+@pytest.mark.asyncio
+async def test_load_print_embed_image_reads_company_logo_and_products(storage):
+    storage.files["vendor-logos/company.png"] = _png()
+    storage.files["products/thumb.png"] = _png()
+    loaded = await load_print_embed_image("/uploads/vendor-logos/company.png")
+    assert loaded is not None
+    body, mime = loaded
+    assert mime == "image/png" and body.startswith(b"\x89PNG")
+    assert await load_print_embed_image("/uploads/products/thumb.png") is not None
+    assert await load_print_embed_image("https://evil.example/vendor-logos/x.png") is None
+
+
+def test_print_embed_storage_key_rejects_traversal():
+    assert print_embed_storage_key("/uploads/vendor-logos/logo.png") == "vendor-logos/logo.png"
+    assert print_embed_storage_key("/uploads/vendor-logos/../secrets.png") is None
 
 
 # ── FileService can't be walked out of uploads/ ──────────────────────────────

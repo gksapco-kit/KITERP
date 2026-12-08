@@ -718,7 +718,15 @@ import { resolveInfocomxLogoUrl } from '@/lib/infocomxBranding'
 import { mayUseInfocomxHrAssetsForSlug } from '@/lib/infocomxVendorScope'
 import { useVendorStore } from '@/stores/vendorStore'
 import { buildCustomerStoreLink } from '@/lib/liveStorefrontUrl'
-import { resolveMediaUrl, browserDisplayUrl, fetchAsDataUrl, openPrintWindow, downloadAsPdf } from './printUtils'
+import {
+  resolveMediaUrl,
+  browserDisplayUrl,
+  fetchAsDataUrl,
+  openPrintWindow,
+  downloadAsPdf,
+  loadHtml2Pdf,
+  preloadPdfEngine,
+} from './printUtils'
 
 // ── POS-specific invoice settings ────────────────────────────────────────────
 // POS receipt overrides live on the server (vendor.settings.pos_receipt_settings); read them
@@ -4272,18 +4280,34 @@ export async function buildInvoiceDocumentHtml(
   const needItemImages = s.show_product_images || s.template === 'visual'
   let items = (inv.items as InvData[]) || []
   if (needItemImages) {
-    const catalog = opts.loadProductCatalog ? await opts.loadProductCatalog().catch(() => []) : undefined
+    const needCatalog = items.some(it => {
+      if (String(it.image_url || it.image || '').trim()) return false
+      const pid = String(it.product_id || '').trim()
+      const nameKey = lineItemCatalogNameKey(String(it.name || ''))
+      return Boolean(pid || nameKey)
+    })
+    const catalog = needCatalog && opts.loadProductCatalog
+      ? await opts.loadProductCatalog().catch(() => [])
+      : undefined
     items = await enrichInvoiceLineItemImages(items, opts.loadProduct, catalog)
   }
 
+  const embedImage = (rawPath: string): Promise<string> => {
+    const raw = rawPath.trim()
+    if (!raw || raw.startsWith('data:')) return Promise.resolve(raw)
+    return fetchAsDataUrl(raw).catch(() => '')
+  }
+
   const [logoDataUrl, sigDataUrl, qrDataUrl, ...itemDataUrls] = await Promise.all([
-    s.show_logo !== false && rawLogo ? fetchAsDataUrl(rawLogo) : Promise.resolve(''),
-    s.show_signature && rawSig ? fetchAsDataUrl(rawSig) : Promise.resolve(''),
-    s.show_qr_code && rawQr ? fetchAsDataUrl(rawQr) : Promise.resolve(''),
+    s.show_logo !== false && rawLogo ? embedImage(rawLogo) : Promise.resolve(''),
+    s.show_signature && rawSig ? embedImage(rawSig) : Promise.resolve(''),
+    s.show_qr_code && rawQr ? embedImage(rawQr) : Promise.resolve(''),
     ...items.map(it => {
       const raw = String(it.image_url || it.image || '').trim()
-      const fetchUrl = raw ? (browserDisplayUrl(raw) || resolveMediaUrl(raw)) : ''
-      return needItemImages && fetchUrl ? fetchAsDataUrl(fetchUrl).catch(() => '') : Promise.resolve('')
+      if (!needItemImages || !raw) return Promise.resolve('')
+      if (raw.startsWith('data:')) return Promise.resolve(raw)
+      const fetchUrl = browserDisplayUrl(raw) || resolveMediaUrl(raw)
+      return fetchUrl ? fetchAsDataUrl(fetchUrl).catch(() => '') : Promise.resolve('')
     }),
   ])
 
@@ -4344,29 +4368,38 @@ export async function printInvoice(
   openPrintWindow(html)
 }
 
+export type DownloadInvoiceOpts = BuildInvoiceDocumentOpts & {
+  /** Skip HTML rebuild when preview already embedded images (much faster download). */
+  prebuiltHtml?: string
+}
+
 /** PDF download — same HTML layout as preview / print (html2pdf). */
 export async function downloadInvoiceWithTemplate(
   inv: InvData,
   settings: Partial<InvoiceSettings>,
   _backendApiBase = '',
-  opts: BuildInvoiceDocumentOpts = {},
+  opts: DownloadInvoiceOpts = {},
 ): Promise<void> {
   const s = { ...DEFAULT_INVOICE_SETTINGS, ...settings }
-  const html = invoiceDocumentHtmlForExport(
-    await buildInvoiceDocumentHtml(inv, s, _backendApiBase, opts),
-    s.paper_size,
-  )
+  const prebuilt = opts.prebuiltHtml?.trim()
+  const htmlPromise = prebuilt
+    ? Promise.resolve(prebuilt)
+    : buildInvoiceDocumentHtml(inv, s, _backendApiBase, opts)
+  const [rawHtml, html2pdf] = await Promise.all([htmlPromise, loadHtml2Pdf()])
+  const html = invoiceDocumentHtmlForExport(rawHtml, s.paper_size)
   const filename = `${String(inv.invoice_number || 'invoice').replace(/\//g, '-')}.pdf`
   const imageQuality = s.pdf_image_quality ?? 0.98
   await downloadAsPdf(html, filename, {
     margin: 0,
     orientation: s.pdf_orientation ?? 'portrait',
     imageQuality,
-    canvasScale: 3,
-    // PNG avoids JPEG ringing on small invoice body text; JPEG still used at lower quality settings.
-    imageType: imageQuality >= 0.92 ? 'png' : 'jpeg',
+    canvasScale: 2,
+    imageType: 'jpeg',
+    html2pdf,
   })
 }
+
+export { preloadPdfEngine }
 
 /**
  * Live preview HTML with logo/signature/QR embedded as data URLs (auth-aware fetch).

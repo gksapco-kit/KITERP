@@ -3,6 +3,7 @@
 File upload endpoints for product and service images.
 Uses FileService (S3 when configured, else backend/uploads/).
 """
+import base64
 import uuid
 from contextvars import ContextVar
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile, File, status, Body
@@ -27,7 +28,7 @@ from app.models.vendor_service import Service
 from app.models.procurement import Supplier
 from app.models.vendor_user import VendorUser
 from app.services.vendor_service import VendorService
-from app.services.document_assets import store_document_asset
+from app.services.document_assets import load_print_embed_image, store_document_asset
 from app.repositories.product_repo import ProductRepository
 from app.repositories.service_repo import ServiceRepository
 from app.services.media_upload import (
@@ -218,6 +219,37 @@ async def upload_vendor_document_asset(
     await _get_vendor_id(user, db)  # same tenant resolution as the other upload routes
     url = await store_document_asset(kind, file)
     return JSONResponse(content={"url": url, "kind": kind})
+
+
+@router.get("/embed-data-url")
+async def embed_upload_image_data_url(
+    url: str,
+    user: User = Depends(get_current_active_user),
+    _perm: VendorUser = Depends(
+        require_any_permission(
+            "invoices.view",
+            "invoices.manage",
+            "procurement.manage",
+            "documents.templates.manage",
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return a ``data:image/…`` URL for print/PDF export (reads S3/disk server-side).
+
+    Browsers can show ``/uploads/…`` via redirect to CDN, but html2canvas cannot paint those
+    URLs; this endpoint inlines allowed vendor storage images for the logged-in dashboard user.
+    """
+    await _get_vendor_id(user, db)
+    trimmed = (url or "").strip()
+    if not trimmed or len(trimmed) > 2048:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid image URL")
+    loaded = await load_print_embed_image(trimmed)
+    if not loaded:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
+    body, mime = loaded
+    encoded = base64.b64encode(body).decode("ascii")
+    return JSONResponse(content={"data_url": f"data:{mime};base64,{encoded}"})
 
 
 @router.post("/vendor/banner")

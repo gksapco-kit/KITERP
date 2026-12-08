@@ -12,31 +12,36 @@
  * data URL, and embed it directly in the generated HTML so the print window
  * needs zero network requests.
  */
+import { resolveApiBaseUrl } from '@/lib/apiBase'
 import { getAccessToken } from '@/lib/authTokenStorage'
+import { useVendorStore } from '@/stores/vendorStore'
 import { stripActiveContent, withNoScriptCsp, writeSafeHtml } from '@/lib/htmlSafety'
 import { A4_SHEET_WIDTH_PX } from '@/lib/documentPreview'
 
 const PDF_EXPORT_ROOT_ID = 'kiterp-pdf-export-root'
 const PDF_EXPORT_WRAP_ID = 'kiterp-pdf-export-wrap'
 
-/** Default html2canvas scale — higher = sharper text in exported PDFs (file size grows). */
-export const DEFAULT_PDF_CANVAS_SCALE = 3
+/** Default html2canvas scale — balance of speed and readable text on A4. */
+export const DEFAULT_PDF_CANVAS_SCALE = 2
+
+type Html2PdfFn = () => unknown
 
 export type PdfExportOpts = {
   margin?: number
   orientation?: 'portrait' | 'landscape'
   imageQuality?: number
-  /** html2canvas `scale` (1–4). Invoices default to 3 for readable small type. */
+  /** html2canvas `scale` (1–4). */
   canvasScale?: number
   imageType?: 'jpeg' | 'png'
+  /** Skip lazy import when already preloaded via preloadPdfEngine(). */
+  html2pdf?: Html2PdfFn
 }
 
 function resolvePdfCanvasScale(explicit?: number): number {
   if (explicit != null && Number.isFinite(explicit)) {
     return Math.min(4, Math.max(1, explicit))
   }
-  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
-  return Math.min(4, Math.max(DEFAULT_PDF_CANVAS_SCALE, Math.ceil(dpr * 1.5)))
+  return DEFAULT_PDF_CANVAS_SCALE
 }
 
 function readPageFontZoom(el: HTMLElement): number {
@@ -249,6 +254,73 @@ function responseLooksLikeImage(res: Response): boolean {
   return type.startsWith('image/')
 }
 
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve) => {
+    const reader = new FileReader()
+    reader.onloadend = () => resolve((reader.result as string) || '')
+    reader.onerror = () => resolve('')
+    reader.readAsDataURL(blob)
+  })
+}
+
+async function fetchResolvedAsDataUrl(resolved: string, headers: HeadersInit): Promise<string> {
+  try {
+    const res = await fetch(resolved, { headers, redirect: 'follow' })
+    if (!res.ok || !responseLooksLikeImage(res)) return ''
+    const blob = await res.blob()
+    if (!blob.size) return ''
+    const dataUrl = await blobToDataUrl(blob)
+    return dataUrl.startsWith('data:image/') ? dataUrl : ''
+  } catch {
+    return ''
+  }
+}
+
+/** First successful data URL; runs producers in parallel (faster PDF prep in production). */
+function firstResolvedDataUrl(producers: Array<() => Promise<string>>): Promise<string> {
+  if (!producers.length) return Promise.resolve('')
+  return new Promise((resolve) => {
+    let pending = producers.length
+    let settled = false
+    const finish = (value: string) => {
+      if (settled) return
+      if (value.startsWith('data:image/')) {
+        settled = true
+        resolve(value)
+      }
+    }
+    for (const run of producers) {
+      run()
+        .then(finish)
+        .catch(() => {})
+        .finally(() => {
+          pending -= 1
+          if (!settled && pending === 0) resolve('')
+        })
+    }
+  })
+}
+
+/** Server-side read from S3/disk when CDN redirect breaks canvas embedding (production PDFs). */
+async function fetchEmbedDataUrlViaApi(sourceUrl: string, headers: HeadersInit): Promise<string> {
+  const trimmed = sourceUrl.trim()
+  if (!trimmed || trimmed.startsWith('data:')) return ''
+  const apiBase = resolveApiBaseUrl()
+  const params = new URLSearchParams({ url: trimmed })
+  const reqHeaders = new Headers(headers)
+  const vendorId = useVendorStore.getState().vendor?.id
+  if (vendorId) reqHeaders.set('X-Vendor-Id', vendorId)
+  try {
+    const res = await fetch(`${apiBase}/uploads/embed-data-url?${params}`, { headers: reqHeaders })
+    if (!res.ok) return ''
+    const json = (await res.json()) as { data_url?: string }
+    const dataUrl = json?.data_url || ''
+    return dataUrl.startsWith('data:image/') ? dataUrl : ''
+  } catch {
+    return ''
+  }
+}
+
 /**
  * Fetch an image (with the stored Bearer token) and return it as a base64
  * data URL so it can be embedded directly in print HTML.
@@ -267,24 +339,25 @@ export async function fetchAsDataUrl(url: string): Promise<string> {
   }
   const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {}
 
-  for (const resolved of mediaFetchCandidates(url)) {
-    try {
-      const res = await fetch(resolved, { headers })
-      if (!res.ok || !responseLooksLikeImage(res)) continue
-      const blob = await res.blob()
-      if (!blob.size) continue
-      const dataUrl = await new Promise<string>((resolve) => {
-        const reader = new FileReader()
-        reader.onloadend = () => resolve((reader.result as string) || '')
-        reader.onerror = () => resolve('')
-        reader.readAsDataURL(blob)
-      })
-      if (dataUrl.startsWith('data:image/')) return dataUrl
-    } catch {
-      /* try the next candidate */
-    }
+  const apiUrls = new Set<string>()
+  const addApiUrl = (candidate: string) => {
+    const t = candidate.trim()
+    if (t && !t.startsWith('data:')) apiUrls.add(t)
   }
-  return ''
+  addApiUrl(url)
+  addApiUrl(browserDisplayUrl(url))
+  addApiUrl(resolveMediaUrl(url))
+
+  const producers: Array<() => Promise<string>> = []
+  for (const candidate of mediaFetchCandidates(url)) {
+    const u = candidate
+    producers.push(() => fetchResolvedAsDataUrl(u, headers))
+  }
+  for (const apiUrl of apiUrls) {
+    producers.push(() => fetchEmbedDataUrlViaApi(apiUrl, headers))
+  }
+
+  return firstResolvedDataUrl(producers)
 }
 
 /**
@@ -329,13 +402,20 @@ export function openPrintWindow(html: string): void {
 // fetched from cdnjs at runtime, which broke PDF download / WhatsApp PDF sharing whenever the CDN
 // was blocked (strict CSP, corporate firewall, offline POS terminal).
 
-type Html2PdfFn = () => unknown
+let html2PdfLoadPromise: Promise<Html2PdfFn> | null = null
 
-async function loadHtml2Pdf(): Promise<Html2PdfFn> {
-  // The package root is a Node build that Vite cannot load in the browser.
-  // The bundle is the browser file and is only fetched when a PDF is exported.
-  const mod = await import('html2pdf.js/dist/html2pdf.bundle.min.js')
-  return ((mod as { default?: Html2PdfFn }).default ?? (mod as unknown as Html2PdfFn))
+export async function loadHtml2Pdf(): Promise<Html2PdfFn> {
+  if (!html2PdfLoadPromise) {
+    html2PdfLoadPromise = import('html2pdf.js/dist/html2pdf.bundle.min.js').then((mod) =>
+      ((mod as { default?: Html2PdfFn }).default ?? (mod as unknown as Html2PdfFn)),
+    )
+  }
+  return html2PdfLoadPromise
+}
+
+/** Warm the PDF library while the user is viewing the invoice preview. */
+export function preloadPdfEngine(): void {
+  void loadHtml2Pdf()
 }
 
 /**
@@ -366,7 +446,7 @@ export async function downloadAsPdf(
   try {
     await waitForImagesIn(container)
     const { target, html2canvas: canvasOpts } = pdfCaptureTarget(container, opts.canvasScale)
-    const h2p = await loadHtml2Pdf()
+    const h2p = opts.html2pdf ?? await loadHtml2Pdf()
 
     type Chain = {
       set: (o: Record<string, unknown>) => Chain
@@ -458,7 +538,7 @@ export async function generatePdfBlob(
   try {
     await waitForImagesIn(container)
     const { target, html2canvas: canvasOpts } = pdfCaptureTarget(container, opts.canvasScale)
-    const h2p = await loadHtml2Pdf()
+    const h2p = opts.html2pdf ?? await loadHtml2Pdf()
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const chain = (h2p as any)()
     const blob: Blob = await chain
