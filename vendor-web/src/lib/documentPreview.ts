@@ -16,6 +16,32 @@ const EDITABLE_STYLES = `
 
 /** A4 sheet width at 96 dpi — matches html2pdf export container in printUtils. */
 export const A4_SHEET_WIDTH_PX = 794
+
+/** Keep shaped header logos from being stretched by generic `img { height: auto }` preview/PDF rules. */
+/** Rules outside @media so html2canvas / off-screen PDF capture paints text (screen-only CSS is skipped). */
+export function invoiceDocumentCaptureCss(paperSize?: string): string {
+  const thermal = paperSize === '2inch' || paperSize === '3inch' || paperSize === '4inch'
+  if (thermal) return ''
+  const w = A4_SHEET_WIDTH_PX
+  return `
+html,body{margin:0!important;padding:0!important;background:#fff!important;width:${w}px!important;max-width:${w}px!important;box-sizing:border-box!important;text-align:left!important}
+.page{margin:0 auto!important;width:${w}px!important;max-width:${w}px!important;box-sizing:border-box!important;background:#fff!important;zoom:1!important;transform:none!important;text-align:left!important}
+.inv-gst-meta-bar,.inv-gst-meta-bar *{visibility:visible!important;opacity:1!important}
+.inv-gst-meta-bar strong{color:#111827!important;font-weight:700!important;-webkit-text-fill-color:#111827!important}
+.inv-gst-meta-bar span{color:#4b5563!important}
+`
+}
+
+export const INVOICE_LOGO_IMG_CSS = `
+.inv-logo-shape,.inv-logo-slot{display:inline-flex;align-items:center;justify-content:center;line-height:0}
+.inv-logo-img,.inv-logo-shape>.inv-logo-img,.inv-logo-slot .inv-logo-img{
+  object-fit:contain!important;
+  width:auto!important;
+  height:auto!important;
+  max-width:100%!important;
+  max-height:100%!important;
+}
+`
 /** A4 portrait height at 96 dpi (297mm). */
 export const A4_SHEET_HEIGHT_PX = 1123
 
@@ -70,6 +96,47 @@ export function injectPreviewFitCss(html: string, paperSize?: string): string {
   return injectPreviewFitCssInner(html, paperSize, false)
 }
 
+/** PDF / print capture — fixed A4 width (no preview `min-width:0` shrink). */
+export function injectDocumentExportCss(html: string, paperSize?: string): string {
+  if (!html) return html
+  const thermal = paperSize === '2inch' || paperSize === '3inch' || paperSize === '4inch'
+  if (thermal) return injectPreviewFitCss(html, paperSize)
+  const w = A4_SHEET_WIDTH_PX
+  const css = `
+html,body{
+  margin:0!important;padding:0!important;background:#fff!important;
+  width:${w}px!important;min-width:${w}px!important;max-width:${w}px!important;
+  overflow:visible!important;text-align:left!important;box-sizing:border-box!important;
+}
+.page{
+  margin:0!important;width:${w}px!important;min-width:${w}px!important;max-width:${w}px!important;
+  padding:22px 18px!important;
+  box-sizing:border-box!important;background:#fff!important;zoom:1!important;transform:none!important;
+  overflow:visible!important;text-align:left!important;border-radius:0!important;box-shadow:none!important;
+  border:none!important;
+}
+.inv-header-row{width:100%!important;max-width:100%!important;box-sizing:border-box!important}
+.inv-vendor-header-meta{flex:1!important;min-width:0!important;max-width:100%!important}
+.page table{width:100%!important;max-width:100%!important;table-layout:fixed!important;border-collapse:collapse}
+.page th,.page td{word-break:break-word!important;overflow-wrap:break-word!important;white-space:normal!important}
+.page td.num,.page th.num{white-space:normal!important}
+.page *{max-width:100%;box-sizing:border-box}
+img:not(.inv-logo-img){max-width:100%;height:auto}
+${invoiceDocumentCaptureCss(paperSize)}
+${INVOICE_LOGO_IMG_CSS}
+`
+  const tag = `<style data-kiterp-export-fit>${css}</style>`
+  let out = html
+  if (out.includes('data-kiterp-export-fit')) {
+    out = out.replace(/<style data-kiterp-export-fit>[\s\S]*?<\/style>/, tag)
+  } else if (out.includes('</head>')) {
+    out = out.replace('</head>', `${tag}</head>`)
+  } else {
+    out = `${tag}${out}`
+  }
+  return out
+}
+
 /** Screen preview in a new tab — A4 sheet centred on grey (matches PDF proportions). */
 export function wrapHtmlForScreenPreview(html: string, paperSize?: string): string {
   return injectPreviewFitCssInner(html, paperSize, true)
@@ -79,7 +146,7 @@ function injectPreviewFitCssInner(html: string, paperSize?: string | undefined, 
   if (!html) return html
   let out = html
   const css = fullWindow ? previewFitStylesFullWindow(paperSize) : previewFitStyles(paperSize)
-  const tag = `<style data-kiterp-preview-fit>${css}</style>`
+  const tag = `<style data-kiterp-preview-fit>${css}${invoiceDocumentCaptureCss(paperSize)}${INVOICE_LOGO_IMG_CSS}</style>`
   if (out.includes('data-kiterp-preview-fit')) {
     out = out.replace(/<style data-kiterp-preview-fit>[\s\S]*?<\/style>/, tag)
   } else {

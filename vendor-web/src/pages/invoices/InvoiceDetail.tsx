@@ -1,4 +1,5 @@
-import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
+import { useState, useCallback, useMemo, useEffect, useLayoutEffect, useRef } from 'react'
+import { flushSync } from 'react-dom'
 import { TableColumnLabel } from '@/components/common/FieldLabel'
 import { useStoreName } from '@/components/common/BusinessUnitSelect'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
@@ -25,11 +26,14 @@ import {
 import { TableToolbar } from '@/components/table/TableToolbar'
 import { processRows, type SortDir } from '@/lib/tableList'
 import {
+  applyInvoiceDisplayFlagsFromData,
+  resolveInvoiceShippingAddress,
   printInvoice,
   buildInvoiceDocumentHtml,
   downloadInvoiceWithTemplate,
   DEFAULT_INVOICE_SETTINGS,
   DEFAULT_QUOTATION_SETTINGS,
+  type InvData,
   type InvoiceSettings,
   type PaperSize,
 } from '@/lib/invoiceTemplates'
@@ -63,9 +67,6 @@ async function printWithTemplate(inv: Record<string, unknown>, invSettings: Invo
   await printInvoice(inv, invSettings)
 }
 
-async function downloadInvoicePdf(inv: Record<string, unknown>, invSettings: InvoiceSettings) {
-  await downloadInvoiceWithTemplate(inv, invSettings)
-}
 
 function InfoRow({ icon: Icon, label, value, compact }: { icon: React.ElementType; label: string; value?: string | null; compact?: boolean }) {
   if (!value) return null
@@ -111,11 +112,10 @@ function hasAddressData(address?: Record<string, string> | null): boolean {
 }
 
 function resolveDocSettings(inv: Record<string, unknown>, base: InvoiceSettings): InvoiceSettings {
+  const next = applyInvoiceDisplayFlagsFromData(base, inv as InvData)
   const ship = inv.shipping_address as Record<string, string> | undefined
-  if (hasAddressData(ship)) {
-    return { ...base, show_shipping_address: true }
-  }
-  return base
+  if (hasAddressData(ship)) next.show_shipping_address = true
+  return next
 }
 
 /** Same rule as the API: POS-layer settings apply to POS-originated sales. */
@@ -316,12 +316,19 @@ function CollapsedPanelTab({
   )
 }
 
+const INVOICE_PREVIEW_PAD_X = 16
+const INVOICE_PREVIEW_MIN_FIT_SCALE = 0.32
+/** Ignore transient width dips during PDF export (zero-size nodes, scrollbar flicker). */
+const INVOICE_PREVIEW_MIN_VIEWPORT_W = 120
+
 function InvoiceDocumentPreview({
   html,
   loading,
   title,
   onPrint,
   onDownload,
+  downloadLoading,
+  freezeFitScale,
   actionsDisabled,
   compact,
   focus,
@@ -335,6 +342,9 @@ function InvoiceDocumentPreview({
   title: string
   onPrint: () => void
   onDownload: () => void
+  downloadLoading?: boolean
+  /** Keep preview zoom stable while PDF renders off-screen (avoids split-panel jump). */
+  freezeFitScale?: boolean
   actionsDisabled?: boolean
   compact?: boolean
   focus?: PanelFocus
@@ -344,14 +354,21 @@ function InvoiceDocumentPreview({
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
+  const frozenFitScaleRef = useRef(1)
+  const freezeFitScaleRef = useRef(false)
+  const prevFreezeFitScaleRef = useRef(false)
   const [frameHeight, setFrameHeight] = useState(480)
+  const [containerFitScale, setContainerFitScale] = useState(1)
+  const thermal = paperSize === '2inch' || paperSize === '3inch' || paperSize === '4inch'
+  const sheetW = A4_SHEET_WIDTH_PX
+  const scale = thermal ? 1 : Math.min(1, Math.max(INVOICE_PREVIEW_MIN_FIT_SCALE, containerFitScale))
+  const scaledHeight = Math.ceil(frameHeight * scale)
+  const useZoomFit = !thermal && scale !== 1
+  const sheetDisplayW = thermal ? '100%' : Math.ceil(sheetW * scale)
 
   const layoutPreview = useCallback(() => {
     const doc = iframeRef.current?.contentDocument
-    const viewport = viewportRef.current
-    if (!doc?.body || !viewport) return
-
-    const sheetW = A4_SHEET_WIDTH_PX
+    if (!doc?.body) return
 
     let style = doc.getElementById('kiterp-invoice-preview-fit') as HTMLStyleElement | null
     if (!style) {
@@ -359,46 +376,119 @@ function InvoiceDocumentPreview({
       style.id = 'kiterp-invoice-preview-fit'
       doc.head.appendChild(style)
     }
+    const pageW = thermal ? '100%' : `${sheetW}px`
     style.textContent = `
       html, body {
         margin: 0 !important; padding: 0 !important; background: #fff !important;
-        overflow-x: hidden !important; overflow-y: visible !important;
-        width: ${sheetW}px !important; max-width: ${sheetW}px !important; height: auto !important;
+        overflow-x: hidden !important; overflow-y: hidden !important;
+        width: ${pageW} !important; max-width: ${pageW} !important; height: auto !important;
       }
       .page {
-        margin: 0 !important; max-width: ${sheetW}px !important; width: ${sheetW}px !important;
-        min-height: 0 !important; height: auto !important;
+        margin: 0 !important; max-width: ${pageW} !important; width: ${pageW} !important;
+        min-width: 0 !important; min-height: 0 !important; height: auto !important;
         box-shadow: none !important; border-radius: 0 !important;
         box-sizing: border-box !important;
       }
-      table { width: 100%; table-layout: auto !important; }
+      table { width: 100%; max-width: 100%; table-layout: auto !important; }
       th, td { word-break: normal; overflow-wrap: break-word; }
+      img:not(.inv-logo-img) { max-width: 100%; height: auto; }
+      .inv-logo-shape,.inv-logo-slot{display:inline-flex;align-items:center;justify-content:center;line-height:0}
+      .inv-logo-img,.inv-logo-shape>.inv-logo-img,.inv-logo-slot .inv-logo-img{
+        object-fit:contain!important;width:auto!important;height:auto!important;
+        max-width:100%!important;max-height:100%!important;
+      }
+      .page { zoom: 1 !important; transform: none !important; }
+      .inv-gst-meta-bar strong { color: #111827 !important; -webkit-text-fill-color: #111827 !important; font-weight: 700 !important; }
+      .inv-gst-meta-bar span { color: #4b5563 !important; }
     `
 
     const measure = () => {
-      const page = doc.querySelector('.page') as HTMLElement | null
-      const contentH = Math.max(
-        page?.scrollHeight || 0,
-        doc.documentElement.scrollHeight || 0,
-        doc.body.scrollHeight || 0,
+      const pages = doc.querySelectorAll('.page')
+      let h = 0
+      if (pages.length > 0) {
+        pages.forEach(page => {
+          const el = page as HTMLElement
+          h = Math.max(h, el.offsetTop + el.offsetHeight)
+        })
+      }
+      const scrollH = Math.max(
+        h,
+        doc.body.scrollHeight,
+        doc.documentElement.scrollHeight,
         200,
       )
-      setFrameHeight(contentH + 4)
-      if (iframeRef.current) iframeRef.current.style.width = `${sheetW}px`
+      setFrameHeight(Math.max(120, scrollH + 8))
     }
     requestAnimationFrame(() => requestAnimationFrame(measure))
-  }, [])
+  }, [sheetW, thermal])
+
+  useLayoutEffect(() => {
+    freezeFitScaleRef.current = !!freezeFitScale
+    if (freezeFitScale) {
+      setContainerFitScale(c => {
+        frozenFitScaleRef.current = c
+        return c
+      })
+    }
+  }, [freezeFitScale])
 
   useEffect(() => {
-    if (!html) return
+    if (freezeFitScale || !prevFreezeFitScaleRef.current) {
+      prevFreezeFitScaleRef.current = !!freezeFitScale
+      return
+    }
+    const el = viewportRef.current
+    if (el && !thermal) {
+      const available = el.clientWidth - INVOICE_PREVIEW_PAD_X
+      if (available >= INVOICE_PREVIEW_MIN_VIEWPORT_W) {
+        const next = available / sheetW
+        frozenFitScaleRef.current = next
+        setContainerFitScale(next)
+      }
+    }
+    requestAnimationFrame(() => layoutPreview())
+    prevFreezeFitScaleRef.current = false
+  }, [freezeFitScale, thermal, sheetW, layoutPreview])
+
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el || thermal) {
+      setContainerFitScale(1)
+      return
+    }
+    const update = () => {
+      if (freezeFitScaleRef.current) return
+      const available = el.clientWidth - INVOICE_PREVIEW_PAD_X
+      if (available < INVOICE_PREVIEW_MIN_VIEWPORT_W) return
+      const next = available / sheetW
+      frozenFitScaleRef.current = next
+      setContainerFitScale(next)
+    }
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [thermal, sheetW])
+
+  useEffect(() => {
+    const v = viewportRef.current
+    if (!v) return
+    v.scrollTo({ left: 0, top: v.scrollTop })
+  }, [html, scale, frameHeight])
+
+  useEffect(() => {
+    if (!html || freezeFitScaleRef.current) return
     const t = window.setTimeout(layoutPreview, 80)
     return () => window.clearTimeout(t)
-  }, [html, layoutPreview, focus])
+  }, [html, layoutPreview, focus, scale])
 
   useEffect(() => {
     const viewport = viewportRef.current
     if (!viewport) return
-    const ro = new ResizeObserver(() => layoutPreview())
+    const ro = new ResizeObserver(() => {
+      if (freezeFitScaleRef.current) return
+      layoutPreview()
+    })
     ro.observe(viewport)
     return () => ro.disconnect()
   }, [layoutPreview, html, loading])
@@ -460,13 +550,17 @@ function InvoiceDocumentPreview({
               type="button"
               variant="outline"
               size="sm"
-              className="h-8 w-8 p-0 sm:w-auto sm:px-3"
-              disabled={actionsDisabled || loading}
+              className="h-8 gap-1.5 px-3 text-xs border-border shadow-sm"
+              disabled={actionsDisabled || loading || downloadLoading}
               onClick={onDownload}
               title="Download PDF"
             >
-              <Download className="w-3.5 h-3.5 text-red-500 sm:mr-1" />
-              <span className="hidden sm:inline text-xs">PDF</span>
+              {downloadLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-muted-foreground" />
+              ) : (
+                <Download className="w-3.5 h-3.5 text-red-500" />
+              )}
+              Download PDF
             </Button>
           </div>
         )}
@@ -498,7 +592,7 @@ function InvoiceDocumentPreview({
         )}
         </div>
       </div>
-      <div ref={viewportRef} className="flex-1 overflow-x-auto overflow-y-auto bg-gray-100 min-h-0 flex justify-center py-3 px-2">
+      <div ref={viewportRef} className="flex-1 w-full min-w-0 overflow-y-auto overflow-x-hidden bg-gray-100 min-h-0 flex justify-center items-start py-3 px-2">
         {loading ? (
           <div className="flex flex-col items-center justify-center gap-2 h-full min-h-[200px] text-gray-400">
             <Loader2 className="w-7 h-7 animate-spin" />
@@ -510,14 +604,32 @@ function InvoiceDocumentPreview({
             <span className="text-sm">Preview unavailable</span>
           </div>
         ) : (
-          <iframe
-            ref={iframeRef}
-            srcDoc={withNoScriptCsp(injectPreviewFitCss(html, paperSize))}
-            title={title}
-            onLoad={layoutPreview}
-            className="border-0 block bg-white shrink-0 shadow-md rounded-sm"
-            style={{ height: `${frameHeight}px`, width: A4_SHEET_WIDTH_PX }}
-          />
+          <div
+            className="relative shrink-0 shadow-md rounded-sm bg-white overflow-hidden mx-auto"
+            style={{
+              width: sheetDisplayW,
+              height: scaledHeight,
+              maxWidth: '100%',
+            }}
+          >
+            <div
+              style={
+                useZoomFit
+                  ? { width: sheetW, height: frameHeight, zoom: scale }
+                  : { width: thermal ? '100%' : sheetW, height: frameHeight }
+              }
+            >
+              <iframe
+                ref={iframeRef}
+                srcDoc={withNoScriptCsp(injectPreviewFitCss(html, paperSize))}
+                title={title}
+                onLoad={layoutPreview}
+                scrolling="no"
+                className="border-0 block bg-white max-w-full"
+                style={{ height: frameHeight, width: thermal ? '100%' : sheetW }}
+              />
+            </div>
+          </div>
         )}
       </div>
     </div>
@@ -680,6 +792,30 @@ export default function InvoiceDetail() {
 
   const [previewHtml, setPreviewHtml] = useState('')
   const [previewLoading, setPreviewLoading] = useState(true)
+  const [pdfDownloading, setPdfDownloading] = useState(false)
+  const pdfBusyRef = useRef(false)
+
+  const loadCustomerForDocument = useCallback(
+    (customerId: string) => vendorApi.getCustomer(customerId),
+    [],
+  )
+
+  const handleDownloadPdf = useCallback(async () => {
+    if (!inv || settingsLoading || pdfBusyRef.current) return
+    pdfBusyRef.current = true
+    const record = inv as Record<string, unknown>
+    const s = fullLayoutInvoiceSettings(record, resolveDocSettings(record, effectiveSettings(record)))
+    flushSync(() => setPdfDownloading(true))
+    try {
+      await downloadInvoiceWithTemplate(record, s, '', { loadCustomer: loadCustomerForDocument })
+      toast.success('PDF downloaded')
+    } catch {
+      toast.error('Could not download PDF — try Print → Save as PDF')
+    } finally {
+      setPdfDownloading(false)
+      pdfBusyRef.current = false
+    }
+  }, [inv, settingsLoading, effectiveSettings, loadCustomerForDocument])
 
   useEffect(() => {
     if (!inv || settingsLoading) {
@@ -692,7 +828,9 @@ export default function InvoiceDetail() {
       const invRecord = inv as Record<string, unknown>
       const s = fullLayoutInvoiceSettings(invRecord, resolveDocSettings(invRecord, effectiveSettings(invRecord)))
       try {
-        const html = await buildInvoiceDocumentHtml(invRecord, s, '')
+        const html = await buildInvoiceDocumentHtml(invRecord, s, '', {
+          loadCustomer: loadCustomerForDocument,
+        })
         if (cancelled) return
         setPreviewHtml(html)
       } catch {
@@ -703,7 +841,7 @@ export default function InvoiceDetail() {
     }
     run()
     return () => { cancelled = true }
-  }, [inv, settingsLoading, effectiveSettings])
+  }, [inv, settingsLoading, effectiveSettings, loadCustomerForDocument])
 
   const startEditing = useCallback(() => {
     if (!inv || !canEditInvoice) return
@@ -915,10 +1053,19 @@ export default function InvoiceDetail() {
           }}>
             <CopyPlus className="w-3.5 h-3.5 mr-1.5" /> Copy document
           </Button>
-          <Button variant="outline" size="sm" className="h-8 shrink-0 text-xs px-3"
-            disabled={settingsLoading}
-            onClick={() => downloadInvoicePdf(invRecord, docSettings)}>
-            {settingsLoading ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <Download className="w-3.5 h-3.5 mr-1.5 text-red-500" />} Download PDF
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 shrink-0 gap-1.5 px-3 text-xs border-border shadow-sm"
+            disabled={settingsLoading || pdfDownloading}
+            onClick={() => void handleDownloadPdf()}
+          >
+            {settingsLoading || pdfDownloading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-muted-foreground" />
+            ) : (
+              <Download className="w-3.5 h-3.5 text-red-500" />
+            )}
+            Download PDF
           </Button>
           <Button variant="outline" size="sm" className="h-8 shrink-0 text-xs px-3" onClick={() => {
             const msg = buildShareMessage({
@@ -1040,7 +1187,11 @@ export default function InvoiceDetail() {
       </div>
 
       {/* Body: details + PDF preview — fills remaining viewport, scroll inside panels only */}
-      <div className="flex flex-col lg:flex-row lg:flex-1 lg:min-h-0 gap-3 lg:overflow-hidden">
+      <div
+        className={`flex flex-col lg:flex-row lg:flex-1 lg:min-h-0 gap-3 lg:overflow-hidden min-w-0 overflow-x-hidden${
+          pdfDownloading ? ' [contain:layout]' : ''
+        }`}
+      >
         {panelFocus === 'preview' && (
           <CollapsedPanelTab
             label="Details"
@@ -1116,10 +1267,14 @@ export default function InvoiceDetail() {
                 <InfoRow compact icon={Phone} label="Phone" value={inv.customer_phone} />
                 <InfoRow compact icon={Building2} label="GSTIN" value={inv.customer_gstin} />
               </div>
-              {hasAddressData(inv.billing_address) || hasAddressData(inv.shipping_address) ? (
+              {hasAddressData(inv.billing_address) || resolveInvoiceShippingAddress(inv as InvData) ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2 pt-2 border-t border-gray-100">
                   <AddressBlock compact label="Billing Address" address={inv.billing_address} />
-                  <AddressBlock compact label="Shipping Address" address={inv.shipping_address} />
+                  <AddressBlock
+                    compact
+                    label="Shipping Address"
+                    address={resolveInvoiceShippingAddress(inv as InvData) ?? inv.shipping_address}
+                  />
                 </div>
               ) : null}
             </div>
@@ -1545,8 +1700,10 @@ export default function InvoiceDetail() {
             loading={previewLoading || settingsLoading}
             title={`${docLabel} Document`}
             actionsDisabled={settingsLoading}
+            downloadLoading={pdfDownloading}
+            freezeFitScale={pdfDownloading}
             onPrint={() => printWithTemplate(invRecord, docSettings)}
-            onDownload={() => downloadInvoicePdf(invRecord, docSettings)}
+            onDownload={() => void handleDownloadPdf()}
             compact
             focus={panelFocus}
             onTogglePanel={togglePdfPanel}

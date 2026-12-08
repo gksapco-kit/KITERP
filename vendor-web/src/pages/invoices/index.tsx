@@ -46,6 +46,7 @@ import { useInlineFieldPatch, INLINE_EDIT_HINT } from '@/hooks/useInlineFieldPat
 import { processRows, type SortDir } from '@/lib/tableList'
 import { ThemeSelect } from '@/components/common/ThemeSelect'
 import type { InvoiceSettings } from '@/lib/invoiceTemplates'
+import { COUNTRIES } from '@/data/countries'
 import { previewDocumentNumber } from '@/lib/invoiceNumberPreview'
 import { useAuthStore } from '@/stores/authStore'
 import {
@@ -1633,6 +1634,130 @@ function PurchaseOrderRefPicker({
   )
 }
 
+type InvoiceAddressRecord = Record<string, string>
+
+function formatInvoiceAddressLine(address?: InvoiceAddressRecord | null): string | null {
+  if (!address) return null
+  const street = address.street_address || address.street || address.address_line1 || address.line1
+  const line2 = address.line2 || address.address_line2
+  const state = address.state || address.region
+  const parts = [
+    street,
+    line2,
+    address.city,
+    state,
+    address.postal_code || address.pincode || address.zip,
+    address.country,
+  ].filter(Boolean)
+  return parts.length > 0 ? parts.join(', ') : null
+}
+
+function resolveAddressCountryLabel(raw?: Record<string, string | undefined> | null): string {
+  if (!raw || typeof raw !== 'object') return ''
+  const direct = String(raw.country || raw.country_name || '').trim()
+  if (direct) {
+    if (direct.length === 2) {
+      const byIso = COUNTRIES.find(c => c.iso.toUpperCase() === direct.toUpperCase())
+      if (byIso) return byIso.name
+    }
+    return direct
+  }
+  const iso = String(raw.country_code || raw.country_iso || '').trim()
+  if (iso) {
+    const byIso = COUNTRIES.find(c => c.iso.toUpperCase() === iso.toUpperCase())
+    if (byIso) return byIso.name
+  }
+  return ''
+}
+
+function normalizeCustomerBillingAddress(
+  raw?: Record<string, string | undefined> | null,
+): InvoiceAddressRecord | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const street = raw.street || raw.street_address || raw.address_line1 || raw.line1
+  const city = raw.city
+  const state = raw.state || raw.region
+  const postal = raw.pincode || raw.postal_code || raw.zip
+  if (![street, city, state, postal].some(Boolean)) return undefined
+  const out: InvoiceAddressRecord = {}
+  if (street) out.street = street
+  if (city) out.city = city
+  if (state) out.state = state
+  if (postal) out.postal_code = postal
+  const country = resolveAddressCountryLabel(raw)
+  if (country) {
+    out.country = country
+  } else {
+    // Vendor customer forms often omit country; align with API default (India).
+    out.country = 'India'
+  }
+  return out
+}
+
+function resolveCustomerAddressForInvoice(customer: {
+  billing_address?: Record<string, string> | null
+  shipping_addresses?: Array<Record<string, string>> | null
+  default_address_index?: number | null
+}): InvoiceAddressRecord | undefined {
+  const fromBilling = normalizeCustomerBillingAddress(customer.billing_address)
+  if (fromBilling) return fromBilling
+  const ships = customer.shipping_addresses
+  if (!Array.isArray(ships) || ships.length === 0) return undefined
+  const idx = customer.default_address_index ?? 0
+  const pick = ships[idx] ?? ships[0]
+  return normalizeCustomerBillingAddress(pick)
+}
+
+const emptyBillingAddress = (): InvoiceAddressRecord => ({})
+
+function billingAddressFieldValues(address?: InvoiceAddressRecord | null) {
+  const countryRaw = address?.country || address?.country_name || address?.country_code || ''
+  let country = ''
+  if (countryRaw) {
+    country = resolveAddressCountryLabel({ country: countryRaw })
+      || resolveAddressCountryLabel({ country_code: countryRaw })
+      || String(countryRaw)
+  }
+  return {
+    street: address?.street || address?.street_address || address?.address_line1 || '',
+    city: address?.city || '',
+    state: address?.state || address?.region || '',
+    pincode: address?.postal_code || address?.pincode || address?.zip || '',
+    country,
+  }
+}
+
+const READONLY_FIELD_CLASS =
+  'mt-0.5 h-8 w-full min-w-0 cursor-default border-border/80 bg-muted/35 text-sm text-foreground read-only:focus-visible:ring-0'
+
+function ReadonlyBillToField({
+  label,
+  value,
+  loading,
+  className,
+  mono,
+}: {
+  label: string
+  value: string
+  loading?: boolean
+  className?: string
+  mono?: boolean
+}) {
+  return (
+    <div className={cn('min-w-0', className)}>
+      <Label className="text-xs text-muted-foreground">{label}</Label>
+      <Input
+        readOnly
+        tabIndex={-1}
+        aria-readonly="true"
+        className={cn(READONLY_FIELD_CLASS, mono && 'font-mono text-xs tracking-wide')}
+        value={loading ? '' : value}
+        placeholder={loading ? 'Loading…' : '—'}
+      />
+    </div>
+  )
+}
+
 export function CreateInvoiceModal({
   onClose,
   onCreated,
@@ -1686,6 +1811,7 @@ export function CreateInvoiceModal({
     number_prefix: '',
     number_suffix: '',
     number_sequence: '',
+    billing_address: emptyBillingAddress(),
   })
   const [items, setItems] = useState<LineItemDraft[]>(
     prefill?.items?.length
@@ -1872,7 +1998,61 @@ export function CreateInvoiceModal({
     gstin?: string
     sales_area_id?: string | null
     payment_terms_days?: number | null
+    billing_address?: Record<string, string>
   }> = custData ?? []
+
+  const billToFields = useMemo(
+    () => billingAddressFieldValues(form.billing_address),
+    [form.billing_address],
+  )
+  const [customerAddressLoading, setCustomerAddressLoading] = useState(false)
+
+  useEffect(() => {
+    const id = form.customer_id?.trim()
+    if (!id) return
+    let cancelled = false
+    setCustomerAddressLoading(true)
+    vendorApi.getCustomer(id)
+      .then(full => {
+        if (cancelled) return
+        const bill = resolveCustomerAddressForInvoice(full as {
+          billing_address?: Record<string, string>
+          shipping_addresses?: Array<Record<string, string>>
+          default_address_index?: number | null
+        })
+        setForm(f => {
+          if (f.customer_id !== id) return f
+          let payment_terms = f.payment_terms
+          let due_date = f.due_date
+          const paymentTermsDays = full.payment_terms_days
+          if (paymentTermsDays != null && paymentTermsDays >= 0) {
+            payment_terms = formatNetTerms(paymentTermsDays)
+            const base = f.invoice_date || new Date().toISOString().slice(0, 10)
+            due_date = addDaysToDateString(base, paymentTermsDays)
+          }
+          return {
+            ...f,
+            customer_name: f.customer_name || full.full_name,
+            customer_phone: full.phone || f.customer_phone,
+            customer_email: full.email || f.customer_email,
+            customer_gstin: full.gstin || f.customer_gstin,
+            sales_area_id: f.sales_area_id || full.sales_area_id || '',
+            payment_terms,
+            due_date,
+            billing_address: bill ?? emptyBillingAddress(),
+          }
+        })
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setForm(f => (f.customer_id === id ? { ...f, billing_address: emptyBillingAddress() } : f))
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCustomerAddressLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [form.customer_id])
 
   const applyCustomer = (c: {
     id?: string
@@ -1882,9 +2062,13 @@ export function CreateInvoiceModal({
     gstin?: string
     sales_area_id?: string | null
     payment_terms_days?: number | null
+    billing_address?: Record<string, string>
   }) => {
+    if (!c.id) {
+      toast.error('Select a customer from the list to load their details')
+      return
+    }
     setForm(f => {
-      // Build payment terms label + auto-compute due date from customer master
       let payment_terms = f.payment_terms
       let due_date = f.due_date
       if (c.payment_terms_days != null && c.payment_terms_days >= 0) {
@@ -1894,15 +2078,15 @@ export function CreateInvoiceModal({
       }
       return {
         ...f,
-        customer_id: c.id || f.customer_id,
+        customer_id: c.id!,
         customer_name: c.full_name,
         customer_phone: c.phone || f.customer_phone,
         customer_email: c.email || f.customer_email,
         customer_gstin: c.gstin || f.customer_gstin,
-        // Prefill from customer master; leave the current pick if the customer has none.
         sales_area_id: c.sales_area_id || f.sales_area_id,
         payment_terms,
         due_date,
+        billing_address: resolveCustomerAddressForInvoice(c) ?? emptyBillingAddress(),
       }
     })
     setCustOpen(false)
@@ -1944,6 +2128,9 @@ export function CreateInvoiceModal({
         customer_email: copied.customer_email,
         customer_phone: copied.customer_phone,
         customer_gstin: copied.customer_gstin,
+        billing_address: normalizeCustomerBillingAddress(
+          inv.billing_address as Record<string, string> | undefined,
+        ) ?? emptyBillingAddress(),
         place_of_supply: copied.place_of_supply,
         is_inter_state: copied.is_inter_state,
         notes: copied.notes,
@@ -2027,8 +2214,10 @@ export function CreateInvoiceModal({
   const handleCreate = async () => {
     setLoading(true)
     try {
+      const { billing_address: billAddr, ...formFields } = form
       const payload = {
-        ...form,
+        ...formFields,
+        ...(formatInvoiceAddressLine(billAddr) ? { billing_address: billAddr } : {}),
         store_id: effectiveStoreId || undefined,
         order_id: form.order_id || undefined,
         order_number: form.order_number?.trim() || undefined,
@@ -2229,6 +2418,7 @@ export function CreateInvoiceModal({
                             customer_phone: '',
                             customer_email: '',
                             customer_gstin: '',
+                            billing_address: emptyBillingAddress(),
                           }))
                         }
                       }}
@@ -2249,6 +2439,7 @@ export function CreateInvoiceModal({
                               customer_phone: '',
                               customer_email: '',
                               customer_gstin: '',
+                              billing_address: emptyBillingAddress(),
                             }))
                           }
                         }}
@@ -2292,6 +2483,15 @@ export function CreateInvoiceModal({
                   </div>
                 )}
               </div>
+
+              {custSearch.trim() && !form.customer_id ? (
+                <div className="min-w-0 sm:col-span-6">
+                  <div className="flex items-start gap-2 rounded-md border border-amber-200/80 bg-amber-50/90 px-2.5 py-2 text-[11px] text-amber-950 dark:border-amber-500/35 dark:bg-amber-950/25 dark:text-amber-100">
+                    <Search className="mt-0.5 h-3 w-3 shrink-0 opacity-70" aria-hidden />
+                    <p>Pick a customer from the list to load bill-to address fields.</p>
+                  </div>
+                </div>
+              ) : null}
 
               {isQuotation ? (
                 <div className="min-w-0 sm:col-span-2">
@@ -2340,6 +2540,50 @@ export function CreateInvoiceModal({
                   />
                 </div>
               )}
+
+              {form.customer_id ? (
+                <>
+                  <div className="min-w-0 sm:col-span-6 pt-0.5">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      Bill to address
+                      <span className="ml-1.5 font-normal normal-case tracking-normal text-muted-foreground/80">
+                        (from customer — read only)
+                      </span>
+                    </p>
+                  </div>
+                  <ReadonlyBillToField
+                    label="Street"
+                    value={billToFields.street}
+                    loading={customerAddressLoading}
+                    className="sm:col-span-4"
+                  />
+                  <ReadonlyBillToField
+                    label="PIN / Zip"
+                    value={billToFields.pincode}
+                    loading={customerAddressLoading}
+                    className="sm:col-span-2"
+                    mono
+                  />
+                  <ReadonlyBillToField
+                    label="City"
+                    value={billToFields.city}
+                    loading={customerAddressLoading}
+                    className="sm:col-span-2"
+                  />
+                  <ReadonlyBillToField
+                    label="State"
+                    value={billToFields.state}
+                    loading={customerAddressLoading}
+                    className="sm:col-span-2"
+                  />
+                  <ReadonlyBillToField
+                    label="Country"
+                    value={billToFields.country}
+                    loading={customerAddressLoading}
+                    className="sm:col-span-2"
+                  />
+                </>
+              ) : null}
 
               {!isQuotation && (
                 <div className="min-w-0 sm:col-span-4">

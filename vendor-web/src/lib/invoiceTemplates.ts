@@ -4,6 +4,8 @@ import {
   mergeStoredPagesForPrint,
   refreshStoredFirstPage,
   countOfferPages,
+  injectDocumentExportCss,
+  injectPreviewFitCss,
 } from '@/lib/documentPreview'
 import { escapeDocData } from '@/lib/htmlSafety'
 
@@ -469,9 +471,17 @@ export const REFERENCE_GST_PREVIEW_SAMPLE: Record<string, unknown> = {
   total: 324500,
   amount_paid: 0,
   balance_due: 324500,
-  order_number: '',
-  booking_number: '',
-  notes: '',
+  order_number: 'PO-2408-001',
+  booking_number: 'BK-77821',
+  payment_terms: '50% advance; balance within 15 days of invoice date.',
+  notes: 'Please quote invoice number on all remittances.',
+  shipping_address: {
+    label: 'CAREATOR — Dispatch',
+    street: 'Plot 12, Industrial Estate, Uppal',
+    city: 'Hyderabad',
+    state: 'Telangana',
+    postal_code: '500039',
+  },
 }
 
 /**
@@ -572,17 +582,88 @@ export function applyAllInvoiceComponentsPreset(base: InvoiceSettings): InvoiceS
     show_qr_code: true,
     qr_code_position: base.qr_code_position ?? 'footer',
     show_customer_email: true,
-  show_financial_year: true,
-  show_due_date: true,
-  show_booking_number: true,
-  show_order_number: true,
-  order_number_label: 'PO No.',
-  show_copy_label: true,
+    show_financial_year: true,
+    show_due_date: true,
+    show_booking_number: true,
+    show_order_number: true,
+    order_number_label: 'PO No.',
+    show_copy_label: true,
     show_amount_paid: true,
     show_balance_due: true,
     show_legal_note: true,
     show_payment_terms: true,
+    show_vendor_email: true,
   }
+}
+
+/**
+ * When a display toggle is on, ensure the matching layout section is visible so
+ * `applyLayout` does not strip blocks the user asked to show.
+ * Never hides sections — only turns visibility on.
+ */
+export function alignLayoutSectionsWithDisplayOptions(settings: InvoiceSettings): InvoiceSettings {
+  const sections: LayoutSection[] = (settings.layout_sections?.length
+    ? settings.layout_sections
+    : DEFAULT_LAYOUT_SECTIONS
+  ).map(s => ({ ...s }))
+
+  const reveal = (id: string) => {
+    const sec = sections.find(s => s.id === id)
+    if (sec) sec.visible = true
+  }
+
+  const headerOn =
+    settings.show_logo
+    || settings.show_vendor_address !== false
+    || settings.show_gstin
+    || (settings.show_pan ?? true)
+    || (settings.show_vendor_phone ?? false)
+    || (settings.show_vendor_email ?? false)
+    || (settings.show_url ?? false)
+    || (settings.show_copy_label ?? true)
+  if (headerOn) reveal('header')
+
+  const metaOn =
+    (settings.show_due_date ?? true)
+    || (settings.show_financial_year ?? true)
+    || (settings.show_order_number ?? true)
+    || (settings.show_booking_number ?? true)
+    || settings.show_customer_address !== false
+    || settings.show_phone
+    || (settings.show_customer_email ?? true)
+    || settings.show_gstin
+    || (settings.show_pan ?? true)
+    || settings.show_place_of_supply
+    || settings.show_shipping_address
+    || (settings.show_payment_terms ?? true)
+  if (metaOn) reveal('meta')
+
+  reveal('items')
+
+  const totalsOn =
+    settings.show_tax_breakdown
+    || (settings.show_amount_paid ?? true)
+    || (settings.show_balance_due ?? true)
+    || showAmountInWordsEnabled(settings)
+    || settings.show_bank_details
+    || settings.show_notes
+    || settings.show_terms
+    || settings.show_signature
+    || (settings.show_qr_code ?? false)
+    || settings.show_discount
+    || (settings.show_taxable_amount ?? false)
+    || (settings.show_round_off ?? false)
+  if (totalsOn) {
+    reveal('totals')
+    reveal('footer')
+  }
+
+  if (settings.show_gstin || settings.show_place_of_supply || (settings.show_pan ?? true)) {
+    reveal('gst')
+  }
+  if (settings.show_legal_note ?? true) reveal('legal')
+
+  return { ...settings, layout_sections: sections }
 }
 
 /** Defaults when quotation template settings have never been saved. */
@@ -636,6 +717,7 @@ export function getTemplateColorLabel(hex: string): string {
 import { resolveInfocomxLogoUrl } from '@/lib/infocomxBranding'
 import { mayUseInfocomxHrAssetsForSlug } from '@/lib/infocomxVendorScope'
 import { useVendorStore } from '@/stores/vendorStore'
+import { buildCustomerStoreLink } from '@/lib/liveStorefrontUrl'
 import { resolveMediaUrl, browserDisplayUrl, fetchAsDataUrl, openPrintWindow, downloadAsPdf } from './printUtils'
 
 // ── POS-specific invoice settings ────────────────────────────────────────────
@@ -643,7 +725,7 @@ import { resolveMediaUrl, browserDisplayUrl, fetchAsDataUrl, openPrintWindow, do
 // with `usePosReceiptSettings()` from '@/hooks/useVendor'. The old per-browser localStorage
 // copy is only handled by '@/lib/posReceiptLegacyStorage' (one-time migration).
 
-type InvData = Record<string, unknown>
+export type InvData = Record<string, unknown>
 
 function isQuotationDoc(inv: InvData): boolean {
   return inv.invoice_type === 'estimate'
@@ -741,30 +823,71 @@ function referenceGstMetaBarHtml(inv: InvData, settings: InvoiceSettings): strin
       `<span><span style="color:#4b5563">Booking / Ref.:</span> <strong style="font-family:monospace;color:#111">${bookingRef}</strong></span>`,
     )
   }
-  return `<div style="display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;font-size:11px;margin-bottom:14px;padding:10px 14px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:8px">${parts.join('')}</div>`
+  return `<div class="inv-gst-meta-bar" style="display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;font-size:11px;margin-bottom:14px;padding:10px 14px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:8px">${parts.join('')}</div>`
 }
 
-/** Ship-to + payment terms blocks for Professional GST (Display Options). */
-function referenceGstSupplementHtml(inv: InvData, settings: InvoiceSettings, accent: string): string {
-  const blocks: string[] = []
-  const shipAddr = inv.shipping_address as Record<string, string> | null
-  if (settings.show_shipping_address && addressHasContent(shipAddr)) {
-    const shipBody = vendorAddr(shipAddr)
-    blocks.push(`<div style="margin-bottom:14px;padding:12px 14px;border:1px solid #e5e7eb;border-radius:8px;background:#fff;border-left:3px solid ${accent}">
+function referenceGstBillToCard(
+  inv: InvData,
+  settings: InvoiceSettings,
+  accent: string,
+  billAddr: string,
+): string {
+  if (settings.show_customer_address === false) return ''
+  const placeOfSupply = inv.place_of_supply as string | null
+  const isInterState = Boolean(inv.is_inter_state)
+  return `<div class="inv-gst-bill-to" style="padding:12px 14px;border:1px solid #e5e7eb;border-radius:8px;background:#fafbfc;border-left:3px solid ${accent};height:100%">
+      <div style="font-size:10px;font-weight:700;letter-spacing:.12em;color:#6b7280;margin-bottom:8px">BILL TO</div>
+      <div style="font-size:14px;font-weight:700;color:#111">${inv.customer_name || ''}</div>
+      ${billAddr ? `<div style="font-size:10px;color:#4b5563;margin-top:6px;line-height:1.55">${billAddr}</div>` : ''}
+      ${settings.show_phone && inv.customer_phone ? `<div style="font-size:10px;color:#4b5563;margin-top:4px">Mobile: ${inv.customer_phone}</div>` : ''}
+      ${(settings.show_customer_email ?? true) && inv.customer_email ? `<div style="font-size:10px;color:#4b5563;margin-top:2px">Email: ${inv.customer_email}</div>` : ''}
+      ${settings.show_gstin && inv.customer_gstin ? `<div style="font-size:10px;color:#4b5563;margin-top:2px">GSTIN: ${inv.customer_gstin}</div>` : ''}
+      ${(settings.show_pan ?? true) && resolveCustomerPan(inv) ? `<div class="inv-customer-pan" style="font-size:10px;color:#4b5563;margin-top:2px">PAN Number: ${resolveCustomerPan(inv)}</div>` : ''}
+      ${settings.show_place_of_supply && placeOfSupply ? `<div style="font-size:10px;color:#4b5563;margin-top:2px">Place of Supply: ${placeOfSupply}</div>` : ''}
+      ${settings.show_place_of_supply && placeOfSupply ? `<div style="font-size:10px;color:#4b5563;margin-top:2px">Supply Type: ${isInterState ? 'Inter-State (IGST)' : 'Intra-State (CGST + SGST)'}</div>` : ''}
+    </div>`
+}
+
+function referenceGstShipToCard(inv: InvData, settings: InvoiceSettings, accent: string): string {
+  const shipAddr = resolveInvoiceShippingAddress(inv)
+  if (!settings.show_shipping_address || !shipAddr) return ''
+  const shipBody = vendorAddr(shipAddr)
+  return `<div class="inv-gst-ship-to" style="padding:12px 14px;border:1px solid #e5e7eb;border-radius:8px;background:#fff;border-left:3px solid ${accent};height:100%">
       <div style="font-size:10px;font-weight:700;letter-spacing:.12em;color:#6b7280;margin-bottom:8px">SHIP TO</div>
       ${shipAddr?.label ? `<div style="font-size:13px;font-weight:700;color:#111">${shipAddr.label}</div>` : ''}
       ${shipBody ? `<div style="font-size:10px;color:#4b5563;margin-top:6px;line-height:1.55">${shipBody}</div>` : ''}
-    </div>`)
-  }
+    </div>`
+}
+
+function referenceGstPaymentTermsBlock(inv: InvData, settings: InvoiceSettings): string {
   const rawPayTerms = String((inv.payment_terms as string) || settings.default_payment_terms || '').trim()
   const payTerms = (settings.show_payment_terms ?? true) ? rawPayTerms : ''
-  if (payTerms) {
-    blocks.push(`<div style="margin-bottom:14px;padding:10px 14px;border:1px solid #e5e7eb;border-radius:8px;background:#f8fafc;font-size:11px;color:#374151">
+  if (!payTerms) return ''
+  return `<div class="inv-gst-payment-terms" style="margin-bottom:14px;padding:10px 14px;border:1px solid #e5e7eb;border-radius:8px;background:#f8fafc;font-size:11px;color:#374151">
       <span style="font-weight:700;color:#6b7280;font-size:10px;letter-spacing:.08em;text-transform:uppercase">Payment Terms</span>
       <div style="margin-top:6px;line-height:1.5">${payTerms}</div>
-    </div>`)
+    </div>`
+}
+
+/** Bill To / Ship To grid + payment terms (Professional GST display options). */
+function referenceGstCustomerAreaHtml(
+  inv: InvData,
+  settings: InvoiceSettings,
+  accent: string,
+  billAddr: string,
+): string {
+  const bill = referenceGstBillToCard(inv, settings, accent, billAddr)
+  const ship = referenceGstShipToCard(inv, settings, accent)
+  const pay = referenceGstPaymentTermsBlock(inv, settings)
+  let pair = ''
+  if (bill && ship) {
+    pair = `<div class="inv-gst-bill-ship-row" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;align-items:stretch">${bill}${ship}</div>`
+  } else if (bill) {
+    pair = `<div style="margin-bottom:14px">${bill}</div>`
+  } else if (ship) {
+    pair = `<div style="margin-bottom:14px">${ship}</div>`
   }
-  return blocks.join('')
+  return `${pair}${pay}`
 }
 
 function invoiceDisplayDate(inv: InvData): string {
@@ -910,9 +1033,260 @@ function vendorAddr(addr?: Record<string, string> | null): string {
   return [street, line2, addr.city, state, postal, addr.country].filter(Boolean).join(', ')
 }
 
-function addressHasContent(addr?: Record<string, string> | null): boolean {
+export function addressHasContent(addr?: Record<string, string> | null): boolean {
   if (!addr || typeof addr !== 'object') return false
   return !!vendorAddr(addr) || !!(addr.label || addr.phone || '').trim()
+}
+
+/** Canonical billing shape for templates (pincode → postal_code, default country). */
+export function normalizeInvoiceBillingAddress(
+  raw?: Record<string, string | undefined> | null,
+): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const street = raw.street || raw.street_address || raw.address_line1 || raw.line1
+  const city = raw.city
+  const state = raw.state || raw.region
+  const postal = raw.pincode || raw.postal_code || raw.zip
+  if (![street, city, state, postal].some(v => String(v || '').trim())) return undefined
+  const countryRaw = String(raw.country || raw.country_name || raw.country_code || '').trim()
+  let country = countryRaw
+  if (countryRaw.length === 2) {
+    country = countryRaw.toUpperCase() === 'IN' ? 'India' : countryRaw
+  }
+  if (!country) country = 'India'
+  const out: Record<string, string> = { country }
+  if (street) out.street = street
+  if (city) out.city = city
+  if (state) out.state = state
+  if (postal) out.postal_code = postal
+  return out
+}
+
+/** Ship-to for documents: use billing when the invoice has no separate shipping snapshot. */
+export function resolveInvoiceShippingAddress(inv: InvData): Record<string, string> | null {
+  const ship = inv.shipping_address as Record<string, string> | undefined | null
+  if (addressHasContent(ship)) return ship as Record<string, string>
+  const bill = normalizeInvoiceBillingAddress(inv.billing_address as Record<string, string> | undefined)
+  return bill ?? null
+}
+
+/** Set `shipping_address` from billing when missing (preview, print, PDF pipeline). */
+export function applyInvoiceShippingAddressFallback(inv: InvData): InvData {
+  if (addressHasContent(inv.shipping_address as Record<string, string>)) return inv
+  const resolved = resolveInvoiceShippingAddress(inv)
+  if (!resolved) return inv
+  return { ...inv, shipping_address: { ...resolved } }
+}
+
+/** Turn on display flags when invoice snapshot already has the data (matches template editor). */
+export function applyInvoiceDisplayFlagsFromData(
+  settings: Partial<InvoiceSettings>,
+  inv: InvData,
+): InvoiceSettings {
+  const next: InvoiceSettings = { ...DEFAULT_INVOICE_SETTINGS, ...settings }
+  const bill = inv.billing_address as Record<string, string> | undefined
+  const vendor = inv.vendor_address as Record<string, string> | undefined
+  if (addressHasContent(bill) || String(inv.customer_name || '').trim()) {
+    next.show_customer_address = true
+  }
+  if (addressHasContent(vendor)) {
+    next.show_vendor_address = true
+  }
+  if (String(inv.vendor_gstin || '').trim() || String(inv.customer_gstin || '').trim()) {
+    next.show_gstin = true
+  }
+  if (resolveVendorPan(inv) || resolveCustomerPan(inv)) {
+    next.show_pan = true
+  }
+  if (String(inv.vendor_phone || '').trim()) {
+    next.show_vendor_phone = true
+  }
+  if (String(inv.vendor_email || '').trim()) {
+    next.show_vendor_email = true
+  }
+  if (addressHasContent(inv.vendor_address as Record<string, string>)) {
+    next.show_vendor_address = true
+  }
+  const web = String(inv.vendor_website_url || settings.website_url || '').trim()
+  if (web && settings.show_url !== false) {
+    next.show_url = true
+  }
+  if ((settings.show_place_of_supply !== false) && String(inv.place_of_supply || '').trim()) {
+    next.show_place_of_supply = true
+  }
+  if (resolveInvoiceShippingAddress(inv) && settings.show_shipping_address) {
+    next.show_shipping_address = true
+  }
+  return alignLayoutSectionsWithDisplayOptions(next)
+}
+
+/** Apply template default text + derived GST fields so live invoices match template preview. */
+function enrichInvoiceDocumentFields(inv: InvData, settings: InvoiceSettings): InvData {
+  const out: InvData = { ...inv }
+  if (!String(out.notes || '').trim() && String(settings.default_notes || '').trim()) {
+    out.notes = settings.default_notes
+  }
+  if (!String(out.payment_terms || '').trim() && String(settings.default_payment_terms || '').trim()) {
+    out.payment_terms = settings.default_payment_terms
+  }
+  if (!String(out.terms_and_conditions || '').trim() && String(settings.default_terms || '').trim()) {
+    out.terms_and_conditions = settings.default_terms
+  }
+  if (!String(out.place_of_supply || '').trim()) {
+    const bill = normalizeInvoiceBillingAddress(out.billing_address as Record<string, string> | undefined)
+    const vendor = out.vendor_address as Record<string, string> | undefined
+    const state = bill?.state || vendor?.state
+    if (state) out.place_of_supply = state
+  }
+  if (out.is_inter_state == null) {
+    const vendorState = String((out.vendor_address as Record<string, string> | undefined)?.state || '')
+      .trim()
+      .toLowerCase()
+    const customerState = String(
+      normalizeInvoiceBillingAddress(out.billing_address as Record<string, string> | undefined)?.state || '',
+    )
+      .trim()
+      .toLowerCase()
+    if (vendorState && customerState) out.is_inter_state = vendorState !== customerState
+  }
+  const website = resolveVendorWebsiteForDocument(out, settings)
+  if (website) out.vendor_website_url = website
+  return out
+}
+
+/** Store / custom domain / template website — same resolution as the template editor preview. */
+function resolveVendorWebsiteForDocument(inv: InvData, settings: InvoiceSettings): string {
+  const fromSettings = String(settings.website_url || '').trim()
+  if (fromSettings) return fromSettings
+  const onInv = String(inv.vendor_website_url || '').trim()
+  if (onInv) return onInv
+  try {
+    const v = useVendorStore.getState().vendor
+    if (!v) return ''
+    if (
+      v.external_domain_enabled
+      && v.external_domain_access_status === 'active'
+      && v.external_domain_name
+    ) {
+      return v.external_domain_name.trim().replace(/^https?:\/\//i, '')
+    }
+    const store = buildCustomerStoreLink(v.slug)
+    if (store) return store.replace(/^https?:\/\//i, '')
+  } catch {
+    /* outside vendor shell */
+  }
+  return ''
+}
+
+/**
+ * Live vendor profile for header blocks (address, GSTIN, PAN, phone, email).
+ * Template preview uses the store; created invoices must not rely on stale/incomplete snapshots.
+ */
+function overlayVendorProfileOnInvoice(inv: InvData): InvData {
+  const out: InvData = { ...inv }
+  try {
+    const v = useVendorStore.getState().vendor
+    if (!v) return out
+    const name = String(v.business_name || '').trim()
+    if (name) out.vendor_name = name
+    const gstin = String(v.gstin || '').trim()
+    if (gstin) out.vendor_gstin = gstin
+    const pan =
+      String(v.pan_number || '').trim().toUpperCase()
+      || panFromGstin(gstin || String(out.vendor_gstin || ''))
+    if (pan) out.vendor_pan = pan
+    const phone = String(v.primary_phone || '').trim()
+    if (phone && phone !== '-' && phone !== '—') out.vendor_phone = phone
+    const email = String(v.primary_email || '').trim()
+    if (email) out.vendor_email = email
+    const slug = String(v.slug || '').trim()
+    if (slug) out.vendor_slug = slug
+    if (String(v.street_address || '').trim()) {
+      out.vendor_address = {
+        street: v.street_address!,
+        city: v.city || '',
+        state: v.state || '',
+        postal_code: v.postal_code || '',
+        country: v.country || 'India',
+      }
+    }
+  } catch {
+    /* store unavailable */
+  }
+  if (!String(out.vendor_pan || '').trim()) {
+    const fromGst = panFromGstin(String(out.vendor_gstin || ''))
+    if (fromGst) out.vendor_pan = fromGst
+  }
+  return out
+}
+
+type CustomerMasterSlice = {
+  gstin?: string | null
+  pan_number?: string | null
+  billing_address?: Record<string, string> | null
+  shipping_addresses?: Array<Record<string, string>> | null
+  default_address_index?: number | null
+}
+
+function pickCustomerBillingFromMaster(c: CustomerMasterSlice): Record<string, string> | undefined {
+  const fromBill = normalizeInvoiceBillingAddress(c.billing_address || undefined)
+  if (fromBill) return fromBill
+  const ships = c.shipping_addresses
+  if (!Array.isArray(ships) || ships.length === 0) return undefined
+  const idx = c.default_address_index ?? 0
+  const pick = ships[idx] ?? ships[0]
+  return normalizeInvoiceBillingAddress(pick)
+}
+
+/** Fill vendor + customer fields from live profile / template before rendering. */
+function enrichInvoiceForDocumentRender(inv: InvData): InvData {
+  let out: InvData = { ...inv }
+  const normBill = normalizeInvoiceBillingAddress(out.billing_address as Record<string, string> | undefined)
+  if (normBill) out.billing_address = normBill
+  if (!String(out.customer_pan || '').trim()) {
+    const fromGst = panFromGstin(String(out.customer_gstin || ''))
+    if (fromGst) out.customer_pan = fromGst
+  }
+  out = overlayVendorProfileOnInvoice(out)
+  return applyInvoiceShippingAddressFallback(out)
+}
+
+export async function enrichInvoiceFromCustomerMaster(
+  inv: InvData,
+  loadCustomer?: (customerId: string) => Promise<CustomerMasterSlice>,
+): Promise<InvData> {
+  let out = enrichInvoiceForDocumentRender({ ...inv })
+  const customerId = String(out.customer_id || '').trim()
+  if (!customerId || !loadCustomer) return out
+  const needBill = !addressHasContent(out.billing_address as Record<string, string>)
+  const needShip = !addressHasContent(out.shipping_address as Record<string, string>)
+  const needPan = !String(out.customer_pan || '').trim()
+  const needGstin = !String(out.customer_gstin || '').trim()
+  if (!needBill && !needShip && !needPan && !needGstin) return applyInvoiceShippingAddressFallback(out)
+  try {
+    const c = await loadCustomer(customerId)
+    if (needGstin && c.gstin) out.customer_gstin = c.gstin
+    if (needPan) {
+      out.customer_pan =
+        String(c.pan_number || '').trim().toUpperCase()
+        || panFromGstin(String(c.gstin || out.customer_gstin || ''))
+    }
+    if (needBill) {
+      const bill = pickCustomerBillingFromMaster(c)
+      if (bill) out.billing_address = bill
+    }
+    if (needShip) {
+      const ships = c.shipping_addresses
+      if (Array.isArray(ships) && ships.length > 0) {
+        const idx = c.default_address_index ?? 0
+        const picked = normalizeInvoiceBillingAddress(ships[idx] ?? ships[0])
+        if (picked) out.shipping_address = picked
+      }
+    }
+  } catch {
+    /* customer master optional */
+  }
+  return applyInvoiceShippingAddressFallback(out)
 }
 
 function resolveVendorSlugForBranding(invOrSlug?: InvData | string | null): string | null {
@@ -1278,13 +1652,43 @@ function parseLogoHeightPx(style: string, fallback = 64): number {
   return match ? parseInt(match[1], 10) : fallback
 }
 
+function parseLogoMaxWidthPx(style: string, size: number): number {
+  const match = style.match(/max-width:\s*(\d+)px/i)
+  return match ? parseInt(match[1], 10) : size * 2
+}
+
+const LOGO_FRAME_SHELL =
+  'background:#f8fafc;box-shadow:0 0 0 1px #e2e8f0;'
+
+function logoImgInner(url: string, base: string, innerPct = '90%'): string {
+  return `<img class="inv-logo-img" src="${url}" alt="" style="${base}max-width:${innerPct};max-height:${innerPct};width:auto;height:auto;object-fit:contain;display:block;"/>`
+}
+
+/** Fixed frame + centred contain so preview/PDF img rules never squash the artwork. */
+function logoShapeFrame(
+  url: string,
+  base: string,
+  w: number,
+  h: number,
+  frameStyle: string,
+): string {
+  return `<span class="inv-logo-shape" style="display:inline-flex;align-items:center;justify-content:center;width:${w}px;height:${h}px;min-width:${w}px;max-width:${w}px;overflow:hidden;flex-shrink:0;line-height:0;vertical-align:middle;${frameStyle}">${logoImgInner(url, base)}</span>`
+}
+
 function logoClipWrap(url: string, base: string, w: number, h: number, clipPath: string): string {
-  return `<span style="display:inline-block;width:${w}px;height:${h}px;min-width:${w}px;clip-path:${clipPath};-webkit-clip-path:${clipPath};overflow:hidden;flex-shrink:0;line-height:0;vertical-align:middle;"><img src="${url}" alt="" style="${base}width:100%;height:100%;object-fit:cover;display:block;"/></span>`
+  return logoShapeFrame(
+    url,
+    base,
+    w,
+    h,
+    `clip-path:${clipPath};-webkit-clip-path:${clipPath};${LOGO_FRAME_SHELL}`,
+  )
 }
 
 function logoTag(url: string, style: string, shape: LogoShape = 'rounded'): string {
   if (!url) return ''
   const size = parseLogoHeightPx(style)
+  const maxW = parseLogoMaxWidthPx(style, size)
   const cleanStyle = style
     .replace(/border-radius:[^;]+;?/gi, '')
     .replace(/object-fit:[^;]+;?/gi, '')
@@ -1301,24 +1705,23 @@ function logoTag(url: string, style: string, shape: LogoShape = 'rounded'): stri
 
   switch (shape) {
     case 'circle':
-      return `<span style="display:inline-flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;min-width:${size}px;border-radius:50%;background:#f8fafc;box-shadow:0 0 0 1px #e2e8f0;overflow:hidden;flex-shrink:0;vertical-align:middle;"><img src="${url}" alt="" style="${base}width:74%;height:74%;object-fit:contain;display:block;"/></span>`
+      return logoShapeFrame(url, base, size, size, `border-radius:50%;${LOGO_FRAME_SHELL}`)
     case 'oval': {
       const w = Math.round(size * 1.45)
-      const h = size
-      return `<span style="display:inline-flex;align-items:center;justify-content:center;width:${w}px;height:${h}px;min-width:${w}px;border-radius:50%;background:#f8fafc;box-shadow:0 0 0 1px #e2e8f0;overflow:hidden;flex-shrink:0;vertical-align:middle;"><img src="${url}" alt="" style="${base}width:78%;height:72%;object-fit:contain;display:block;"/></span>`
+      return logoShapeFrame(url, base, w, size, `border-radius:50%;${LOGO_FRAME_SHELL}`)
     }
     case 'pill': {
       const w = Math.round(size * 2.1)
-      return `<span style="display:inline-flex;align-items:center;justify-content:center;width:${w}px;height:${size}px;min-width:${w}px;max-width:${w}px;border-radius:9999px;background:#f8fafc;box-shadow:0 0 0 1px #e2e8f0;overflow:hidden;flex-shrink:0;vertical-align:middle;line-height:0;"><img src="${url}" alt="" style="${base}max-width:92%;max-height:88%;width:auto;height:auto;object-fit:contain;display:block;"/></span>`
+      return logoShapeFrame(url, base, w, size, `border-radius:9999px;${LOGO_FRAME_SHELL}`)
     }
     case 'squircle':
-      return `<img src="${url}" alt="" style="${base}width:${size}px;height:${size}px;max-width:${size}px;min-width:${size}px;border-radius:28%;object-fit:cover;display:block;flex-shrink:0;"/>`
+      return logoShapeFrame(url, base, size, size, `border-radius:28%;${LOGO_FRAME_SHELL}`)
     case 'arch':
-      return `<img src="${url}" alt="" style="${base}width:${size}px;height:${size}px;max-width:${size}px;border-radius:50% 50% 8px 8px;object-fit:cover;display:block;flex-shrink:0;"/>`
+      return logoShapeFrame(url, base, size, size, `border-radius:50% 50% 8px 8px;${LOGO_FRAME_SHELL}`)
     case 'sharp':
-      return `<img src="${url}" alt="" style="${base}height:${size}px;max-width:${size * 2}px;border-radius:0;object-fit:contain;display:block;flex-shrink:0;"/>`
+      return logoShapeFrame(url, base, maxW, size, 'border-radius:0;')
     case 'square':
-      return `<img src="${url}" alt="" style="${base}width:${size}px;height:${size}px;max-width:${size}px;min-width:${size}px;border-radius:4px;object-fit:contain;display:block;flex-shrink:0;"/>`
+      return logoShapeFrame(url, base, size, size, `border-radius:4px;${LOGO_FRAME_SHELL}`)
     case 'diamond':
       return logoClipWrap(url, base, size, size, 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)')
     case 'hexagon':
@@ -1327,7 +1730,7 @@ function logoTag(url: string, style: string, shape: LogoShape = 'rounded'): stri
       return logoClipWrap(url, base, size, Math.round(size * 1.12), 'polygon(50% 0%, 92% 12%, 92% 58%, 50% 100%, 8% 58%, 8% 12%)')
     case 'rounded':
     default:
-      return `<img src="${url}" alt="" style="${base}height:${size}px;max-width:${size * 2}px;border-radius:8px;object-fit:contain;display:block;flex-shrink:0;"/>`
+      return logoShapeFrame(url, base, maxW, size, `border-radius:8px;${LOGO_FRAME_SHELL}`)
   }
 }
 
@@ -1695,13 +2098,13 @@ function commonFooter(inv: InvData, settings: InvoiceSettings, footerLogo?: Foot
   const extraFieldsHtml = quotationExtraFieldsBlock(inv)
   const notes      = (inv.notes as string) || settings.default_notes || ''
   const terms      = (inv.terms_and_conditions as string) || settings.default_terms || ''
-  const shipAddr   = inv.shipping_address as Record<string, string> | null
+  const shipAddr   = settings.show_shipping_address ? resolveInvoiceShippingAddress(inv) : null
   const billAddr   = inv.billing_address as Record<string, string> | null
   const placeOfSupply = inv.place_of_supply as string | null
   const isInterState  = inv.is_inter_state as boolean
   const rawPayTerms = (inv.payment_terms as string) || settings.default_payment_terms || ''
   const payTerms   = (settings.show_payment_terms ?? true) ? rawPayTerms : ''
-  const showShipBlock = settings.show_shipping_address && addressHasContent(shipAddr)
+  const showShipBlock = settings.show_shipping_address && !!shipAddr
   const irn = String(inv.einvoice_irn || '')
   const ack = String(inv.einvoice_ack_no || '')
   const einvoiceHtml = irn ? `
@@ -3320,8 +3723,6 @@ function taxcomplianceTemplate(inv: InvData, settings: InvoiceSettings, backendA
   const addr = vendorAddr(inv.vendor_address as Record<string, string>)
   const billAddr = vendorAddr(inv.billing_address as Record<string, string>)
   const logoUrl = resolveLogoUrl(settings, inv, backendApiBase)
-  const placeOfSupply = inv.place_of_supply as string | null
-  const isInterState = Boolean(inv.is_inter_state)
   const itemLabel = settings.items_section_label || 'SERVICES'
   const notes = (inv.notes as string) || settings.default_notes || ''
   const sigHtml = signatureBlock(settings, String(inv.vendor_name || ''))
@@ -3356,18 +3757,7 @@ ${sec('header', `
   </div>`)}
 ${sec('meta', `
   ${referenceGstMetaBarHtml(inv, settings)}
-  ${settings.show_customer_address !== false ? `<div style="margin-bottom:16px;padding:12px 14px;border:1px solid #e5e7eb;border-radius:8px;background:#fafbfc;border-left:3px solid ${accent}">
-      <div style="font-size:10px;font-weight:700;letter-spacing:.12em;color:#6b7280;margin-bottom:8px">BILL TO</div>
-      <div style="font-size:14px;font-weight:700;color:#111">${inv.customer_name || ''}</div>
-      ${billAddr ? `<div style="font-size:10px;color:#4b5563;margin-top:6px;line-height:1.55">${billAddr}</div>` : ''}
-      ${settings.show_phone && inv.customer_phone ? `<div style="font-size:10px;color:#4b5563;margin-top:4px">Mobile: ${inv.customer_phone}</div>` : ''}
-      ${(settings.show_customer_email ?? true) && inv.customer_email ? `<div style="font-size:10px;color:#4b5563;margin-top:2px">Email: ${inv.customer_email}</div>` : ''}
-      ${settings.show_gstin && inv.customer_gstin ? `<div style="font-size:10px;color:#4b5563;margin-top:2px">GSTIN: ${inv.customer_gstin}</div>` : ''}
-      ${(settings.show_pan ?? true) && resolveCustomerPan(inv) ? `<div class="inv-customer-pan" style="font-size:10px;color:#4b5563;margin-top:2px">PAN Number: ${resolveCustomerPan(inv)}</div>` : ''}
-      ${settings.show_place_of_supply && placeOfSupply ? `<div style="font-size:10px;color:#4b5563;margin-top:2px">Place of Supply: ${placeOfSupply}</div>` : ''}
-      ${settings.show_place_of_supply && placeOfSupply ? `<div style="font-size:10px;color:#4b5563;margin-top:2px">Supply Type: ${isInterState ? 'Inter-State (IGST)' : 'Intra-State (CGST + SGST)'}</div>` : ''}
-    </div>` : ''}
-  ${referenceGstSupplementHtml(inv, settings, accent)}`)}
+  ${referenceGstCustomerAreaHtml(inv, settings, accent, billAddr)}`)}
 ${sec('items', invoiceItemsSection(items, settings, tableColor, true, {
   itemLabel,
   subtotalFooter: true,
@@ -3694,8 +4084,9 @@ export function generateInvoiceHtml(
   // typed by customers (name, notes, item names) or vendors (labels, notes). Escape it once here so
   // none of it can inject markup or script into the document. Only `template_pages_html` stays raw:
   // it is deliberate HTML, sanitised by the server on save and on read. See htmlSafety.ts.
-  const inv = escapeDocData(rawInv)
-  const s: InvoiceSettings = escapeDocData({ ...DEFAULT_INVOICE_SETTINGS, ...rawSettings })
+  const inv = applyInvoiceShippingAddressFallback(escapeDocData(rawInv) as InvData)
+  let s: InvoiceSettings = escapeDocData({ ...DEFAULT_INVOICE_SETTINGS, ...rawSettings })
+  s = alignLayoutSectionsWithDisplayOptions(s)
   if (showAmountInWordsEnabled(s) && normalizeInvoiceTemplateId(s.template) === REFERENCE_GST_TEMPLATE_ID && !s.amount_in_words_position) {
     s.amount_in_words_position = 'footer'
   }
@@ -3749,12 +4140,25 @@ export function generateInvoiceHtml(
  * Single HTML pipeline for invoice detail preview, print, and PDF download.
  * Applies template design + refreshed page 1 from the live generator (not stale snapshot-only layout).
  */
+export type BuildInvoiceDocumentOpts = {
+  loadCustomer?: (customerId: string) => Promise<CustomerMasterSlice>
+  /** Template editor: editable preview wrapper + optional unsaved page HTML. */
+  mergeEditable?: boolean
+  templatePagesHtmlOverride?: string
+}
+
 export async function buildInvoiceDocumentHtml(
   inv: InvData,
   settings: Partial<InvoiceSettings>,
-  _backendApiBase = '',
+  backendApiBase = '',
+  opts: BuildInvoiceDocumentOpts = {},
 ): Promise<string> {
-  const s: InvoiceSettings = { ...DEFAULT_INVOICE_SETTINGS, ...settings }
+  let docInv = opts.loadCustomer
+    ? await enrichInvoiceFromCustomerMaster(inv, opts.loadCustomer)
+    : enrichInvoiceForDocumentRender({ ...inv })
+  let s: InvoiceSettings = applyInvoiceDisplayFlagsFromData(settings, docInv)
+  docInv = enrichInvoiceDocumentFields(docInv, s)
+  s = applyInvoiceDisplayFlagsFromData(settings, docInv)
   const rawLogo = resolveInvoiceTemplateLogoPath(s, inv.vendor_logo_url as string, inv)
   const rawSig = s.signature_url || ''
   const rawQr = (s.qr_code_url || '').trim()
@@ -3786,15 +4190,27 @@ export async function buildInvoiceDocumentHtml(
     qr_code_url: qrDataUrl || s.qr_code_url,
   }
 
+  const docInvReady: InvData = {
+    ...docInv,
+    vendor_logo_url: logoSrc || docInv.vendor_logo_url,
+    items: enrichedItems,
+  }
+  const renderSettings = applyInvoiceDisplayFlagsFromData(enriched, docInvReady)
+  const pagesOverride = opts.templatePagesHtmlOverride?.trim()
+  const mergeSettings: InvoiceSettings = pagesOverride
+    ? { ...renderSettings, template_pages_html: pagesOverride }
+    : renderSettings
+
   return mergeInvoiceTemplatePages(
-    generateInvoiceHtml(
-      { ...inv, vendor_logo_url: logoSrc || inv.vendor_logo_url, items: enrichedItems },
-      enriched,
-      '',
-    ),
-    enriched,
-    false,
+    generateInvoiceHtml(docInvReady, renderSettings, backendApiBase),
+    mergeSettings,
+    opts.mergeEditable ?? false,
   )
+}
+
+/** Print/PDF HTML — fixed A4 sheet width for html2canvas (preview uses injectPreviewFitCss). */
+export function invoiceDocumentHtmlForExport(html: string, paperSize?: PaperSize): string {
+  return injectDocumentExportCss(html, paperSize)
 }
 
 /** Pre-fetches assets, then opens the browser print dialog. */
@@ -3803,7 +4219,11 @@ export async function printInvoice(
   settings: Partial<InvoiceSettings>,
   backendApiBase = '',
 ): Promise<void> {
-  const html = await buildInvoiceDocumentHtml(inv, settings, backendApiBase)
+  const s = { ...DEFAULT_INVOICE_SETTINGS, ...settings }
+  const html = invoiceDocumentHtmlForExport(
+    await buildInvoiceDocumentHtml(inv, s, backendApiBase),
+    s.paper_size,
+  )
   openPrintWindow(html)
 }
 
@@ -3812,12 +4232,16 @@ export async function downloadInvoiceWithTemplate(
   inv: InvData,
   settings: Partial<InvoiceSettings>,
   _backendApiBase = '',
+  opts: BuildInvoiceDocumentOpts = {},
 ): Promise<void> {
   const s = { ...DEFAULT_INVOICE_SETTINGS, ...settings }
-  const html = await buildInvoiceDocumentHtml(inv, s, _backendApiBase)
+  const html = invoiceDocumentHtmlForExport(
+    await buildInvoiceDocumentHtml(inv, s, _backendApiBase, opts),
+    s.paper_size,
+  )
   const filename = `${String(inv.invoice_number || 'invoice').replace(/\//g, '-')}.pdf`
   await downloadAsPdf(html, filename, {
-    margin: s.pdf_margin ?? 5,
+    margin: 0,
     orientation: s.pdf_orientation ?? 'portrait',
     imageQuality: s.pdf_image_quality ?? 0.98,
   })
@@ -3831,33 +4255,9 @@ export async function buildInvoicePreviewHtml(
   inv: InvData,
   settings: Partial<InvoiceSettings>,
   backendApiBase = '',
+  opts: Pick<BuildInvoiceDocumentOpts, 'mergeEditable' | 'templatePagesHtmlOverride'> = {},
 ): Promise<string> {
-  const s: InvoiceSettings = { ...DEFAULT_INVOICE_SETTINGS, ...settings }
-  const rawLogo = resolveInvoiceTemplateLogoPath(s, inv.vendor_logo_url as string, inv)
-  const rawSig = (s.signature_url || '').trim()
-  const rawQr = (s.qr_code_url || '').trim()
-
-  const [logoDataUrl, sigDataUrl, qrDataUrl] = await Promise.all([
-    s.show_logo !== false && rawLogo ? fetchAsDataUrl(rawLogo) : Promise.resolve(''),
-    s.show_signature && rawSig ? fetchAsDataUrl(rawSig) : Promise.resolve(''),
-    s.show_qr_code && rawQr ? fetchAsDataUrl(rawQr) : Promise.resolve(''),
-  ])
-
-  const logoSrc = s.show_logo !== false && rawLogo ? documentImageSrc(rawLogo, logoDataUrl) : ''
-  const previewSettings: InvoiceSettings = { ...s }
-  if (logoSrc) previewSettings.logo_url = logoSrc
-  if (s.show_signature && rawSig) {
-    previewSettings.signature_url = documentImageSrc(rawSig, sigDataUrl)
-  }
-  if (s.show_qr_code && rawQr && qrDataUrl) {
-    previewSettings.qr_code_url = qrDataUrl
-  }
-
-  return generateInvoiceHtml(
-    { ...inv, vendor_logo_url: logoSrc || inv.vendor_logo_url },
-    previewSettings,
-    backendApiBase,
-  )
+  return buildInvoiceDocumentHtml(inv, settings, backendApiBase, opts)
 }
 
 /** Apply stored custom pages (if any) on top of generated invoice HTML. */
@@ -3874,6 +4274,10 @@ export function mergeInvoiceTemplatePages(
   const refreshed = refreshStoredFirstPage(stored, generatedHtml)
   if (editable) {
     return wrapStoredDocumentPages(refreshed, true)
+  }
+  // Single-page stored snapshot: use live generator output for print/PDF (page 1 refreshed above).
+  if (countOfferPages(stored) <= 1) {
+    return generatedHtml
   }
   return mergeStoredPagesForPrint(generatedHtml, refreshed)
 }

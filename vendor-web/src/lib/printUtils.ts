@@ -14,6 +14,145 @@
  */
 import { getAccessToken } from '@/lib/authTokenStorage'
 import { stripActiveContent, withNoScriptCsp, writeSafeHtml } from '@/lib/htmlSafety'
+import { A4_SHEET_WIDTH_PX } from '@/lib/documentPreview'
+
+const PDF_EXPORT_ROOT_ID = 'kiterp-pdf-export-root'
+const PDF_EXPORT_WRAP_ID = 'kiterp-pdf-export-wrap'
+
+function removePdfExportNodes(): void {
+  document.getElementById(PDF_EXPORT_WRAP_ID)?.remove()
+  document.querySelectorAll(`#${PDF_EXPORT_ROOT_ID}`).forEach(el => el.remove())
+}
+
+/** Injected into the hidden iframe only — must not land in the main document (global body/.page rules break the app UI). */
+const PDF_EXPORT_IFRAME_FIT_CSS = `
+html,body{
+  width:${A4_SHEET_WIDTH_PX}px!important;min-width:${A4_SHEET_WIDTH_PX}px!important;max-width:${A4_SHEET_WIDTH_PX}px!important;
+  margin:0!important;padding:0!important;overflow:visible!important;background:#fff!important;box-sizing:border-box!important;
+}
+.page{
+  width:${A4_SHEET_WIDTH_PX}px!important;min-width:${A4_SHEET_WIDTH_PX}px!important;max-width:${A4_SHEET_WIDTH_PX}px!important;
+  margin:0!important;padding:22px 18px!important;zoom:1!important;transform:none!important;overflow:visible!important;
+  box-sizing:border-box!important;border-radius:0!important;box-shadow:none!important;background:#fff!important;border:none!important;
+}
+table{width:100%!important;max-width:100%!important;table-layout:fixed!important}
+th,td{white-space:normal!important;overflow-wrap:break-word!important}
+.inv-header-row{width:100%!important;max-width:100%!important}
+`
+
+async function waitForImagesIn(root: HTMLElement): Promise<void> {
+  const imgs = Array.from(root.querySelectorAll('img'))
+  await Promise.all(
+    imgs.map(img => {
+      if (img.complete) return Promise.resolve()
+      return new Promise<void>(resolve => {
+        img.onload = () => resolve()
+        img.onerror = () => resolve()
+      })
+    }),
+  )
+}
+
+function applyPdfSheetLayout(el: HTMLElement): void {
+  const w = `${A4_SHEET_WIDTH_PX}px`
+  el.style.setProperty('width', w, 'important')
+  el.style.setProperty('min-width', w, 'important')
+  el.style.setProperty('max-width', w, 'important')
+  el.style.setProperty('margin', '0', 'important')
+  el.style.setProperty('overflow', 'visible', 'important')
+  el.style.setProperty('box-sizing', 'border-box', 'important')
+}
+
+function mountPdfExportHtml(html: string): HTMLElement {
+  removePdfExportNodes()
+  const safeHtml = stripActiveContent(html)
+  const exportExtra = `<style id="kiterp-pdf-export-extra">${PDF_EXPORT_IFRAME_FIT_CSS}</style>`
+  const docHtml = safeHtml.includes('</head>')
+    ? safeHtml.replace('</head>', `${exportExtra}</head>`)
+    : `${exportExtra}${safeHtml}`
+
+  const iframe = document.createElement('iframe')
+  iframe.id = PDF_EXPORT_WRAP_ID
+  iframe.setAttribute('aria-hidden', 'true')
+  iframe.tabIndex = -1
+  iframe.style.cssText = [
+    'position:fixed',
+    `left:-${A4_SHEET_WIDTH_PX + 320}px`,
+    'top:0',
+    `width:${A4_SHEET_WIDTH_PX}px`,
+    'height:1px',
+    'border:0',
+    'visibility:hidden',
+    'pointer-events:none',
+    'z-index:-1',
+  ].join(';')
+  document.body.appendChild(iframe)
+
+  const win = iframe.contentWindow
+  if (!win) throw new Error('PDF export frame unavailable')
+  writeSafeHtml(win, docHtml)
+
+  const doc = iframe.contentDocument
+  if (!doc?.body) throw new Error('PDF export document unavailable')
+
+  const page = doc.querySelector('.page') as HTMLElement | null
+  const target = page ?? doc.body
+  applyPdfSheetLayout(target)
+  doc.documentElement.style.width = `${A4_SHEET_WIDTH_PX}px`
+  doc.body.style.width = `${A4_SHEET_WIDTH_PX}px`
+  doc.body.style.margin = '0'
+  doc.body.style.padding = '0'
+  doc.body.style.overflow = 'visible'
+  void target.offsetHeight
+  iframe.style.height = `${measurePdfCaptureSize(target).height}px`
+  return target
+}
+
+function measurePdfCaptureSize(el: HTMLElement): { width: number; height: number } {
+  void el.offsetHeight
+  const width = A4_SHEET_WIDTH_PX
+  const height = Math.max(
+    320,
+    el.scrollHeight,
+    el.offsetHeight,
+    Math.ceil(el.getBoundingClientRect().height),
+  ) + 20
+  return { width, height }
+}
+
+function pdfCaptureTarget(target: HTMLElement): {
+  target: HTMLElement
+  html2canvas: Record<string, unknown>
+} {
+  const { width, height } = measurePdfCaptureSize(target)
+  return {
+    target,
+    html2canvas: {
+      scale: 2,
+      x: 0,
+      y: 0,
+      scrollX: 0,
+      scrollY: 0,
+      width,
+      height,
+      windowWidth: width,
+      windowHeight: height,
+      backgroundColor: '#ffffff',
+      useCORS: true,
+      logging: false,
+      letterRendering: true,
+      onclone: (clonedDoc: Document) => {
+        const page = clonedDoc.querySelector('.page') as HTMLElement | null
+        if (page) {
+          applyPdfSheetLayout(page)
+          page.style.setProperty('padding', '22px 18px', 'important')
+          page.style.setProperty('transform', 'none', 'important')
+          page.style.setProperty('zoom', '1', 'important')
+        }
+      },
+    },
+  }
+}
 
 // ── Backend base URL ──────────────────────────────────────────────────────────
 
@@ -185,36 +324,16 @@ export async function downloadAsPdf(
   opts: { margin?: number; orientation?: 'portrait' | 'landscape'; imageQuality?: number } = {},
 ): Promise<void> {
   const safeName     = filename.replace(/[^a-zA-Z0-9_\-. ]/g, '_')
-  const margin       = Math.max(0, opts.margin ?? 5)
+  const margin       = Math.max(0, opts.margin ?? 0)
   const orientation  = opts.orientation ?? 'portrait'
   const imageQuality = Math.min(1, Math.max(0.5, opts.imageQuality ?? 0.98))
 
-  // ── Mount off-screen container with the FULL HTML (head styles + body) ─────
-  // We extract the <style> blocks separately so CSS classes (.page, table, etc.)
-  // apply correctly — html2pdf needs real computed styles, not just inline ones.
-  // The container lives in the app's own DOM (not a frame), so strip anything that can run code first.
-  const safeHtml = stripActiveContent(html)
-  const styleBlocks = [...safeHtml.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)]
-    .map(m => `<style>${m[1]}</style>`).join('\n')
-
-  const bodyMatch   = safeHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i)
-  const bodyContent = bodyMatch ? bodyMatch[1] : safeHtml
-
-  const container = document.createElement('div')
-  container.style.cssText = [
-    'position:absolute', 'left:-9999px', 'top:0',
-    'width:794px',        // A4 content width at 96dpi — matches full-bleed .page
-    'background:#ffffff',
-  ].join(';')
-  container.innerHTML = styleBlocks + bodyContent
-  document.body.appendChild(container)
+  const container = mountPdfExportHtml(html)
 
   try {
+    await waitForImagesIn(container)
+    const { target, html2canvas: canvasOpts } = pdfCaptureTarget(container)
     const h2p = await loadHtml2Pdf()
-
-    // Target just the .page element (invoice content) to avoid capturing the
-    // grey outer background that the body background sets.
-    const target = (container.querySelector('.page') as HTMLElement | null) ?? container
 
     type Chain = {
       set: (o: Record<string, unknown>) => Chain
@@ -228,13 +347,13 @@ export async function downloadAsPdf(
         filename:    safeName,
         image:       { type: 'jpeg', quality: imageQuality },
         html2canvas: {
-          scale:    2,
+          ...canvasOpts,
           useCORS:  true,
           logging:  false,
-          letterRendering: true,   // fixes character-spacing / kerning
+          letterRendering: true,
         },
-        jsPDF: { unit: 'mm', format: 'a4', orientation },
-        pagebreak: { mode: ['avoid-all', 'css', 'legacy'] },
+        jsPDF: { unit: 'pt', format: 'a4', orientation, hotfixes: ['px_scaling'] },
+        pagebreak: { mode: ['css', 'legacy'] },
       })
       .from(target)
       .save()
@@ -244,7 +363,7 @@ export async function downloadAsPdf(
     // needs no network. The old fallback re-loaded the same script from a CDN, so it failed too.
     openPrintWindow(html)
   } finally {
-    document.body.removeChild(container)
+    removePdfExportNodes()
   }
 }
 
@@ -296,33 +415,25 @@ export async function generatePdfBlob(
   html: string,
   opts: { margin?: number; orientation?: 'portrait' | 'landscape'; imageQuality?: number } = {},
 ): Promise<Blob | null> {
-  const margin       = opts.margin ?? 5
+  const margin       = Math.max(0, opts.margin ?? 0)
   const orientation  = opts.orientation ?? 'portrait'
   const imageQuality = Math.min(1, Math.max(0.5, opts.imageQuality ?? 0.98))
 
-  const safeHtml = stripActiveContent(html)  // injected into the app's own DOM: no script / handlers
-  const styleBlocks = [...safeHtml.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)]
-    .map(m => `<style>${m[1]}</style>`).join('\n')
-  const bodyMatch   = safeHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i)
-  const bodyContent = bodyMatch ? bodyMatch[1] : safeHtml
-
-  const container = document.createElement('div')
-  container.style.cssText = 'position:absolute;left:-9999px;top:0;width:900px;background:#ffffff'
-  container.innerHTML = styleBlocks + bodyContent
-  document.body.appendChild(container)
+  const container = mountPdfExportHtml(html)
 
   try {
+    await waitForImagesIn(container)
+    const { target, html2canvas: canvasOpts } = pdfCaptureTarget(container)
     const h2p = await loadHtml2Pdf()
-    const target = (container.querySelector('.page') as HTMLElement | null) ?? container
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const chain = (h2p as any)()
     const blob: Blob = await chain
       .set({
         margin,
         image:       { type: 'jpeg', quality: imageQuality },
-        html2canvas: { scale: 2, useCORS: true, logging: false, letterRendering: true },
-        jsPDF:       { unit: 'mm', format: 'a4', orientation },
-        pagebreak:   { mode: ['avoid-all', 'css', 'legacy'] },
+        html2canvas: { ...canvasOpts, useCORS: true, logging: false, letterRendering: true },
+        jsPDF:       { unit: 'pt', format: 'a4', orientation, hotfixes: ['px_scaling'] },
+        pagebreak:   { mode: ['css', 'legacy'] },
       })
       .from(target)
       .output('blob')
@@ -330,7 +441,7 @@ export async function generatePdfBlob(
   } catch {
     return null
   } finally {
-    if (document.body.contains(container)) document.body.removeChild(container)
+    removePdfExportNodes()
   }
 }
 

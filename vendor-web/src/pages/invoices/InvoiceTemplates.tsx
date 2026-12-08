@@ -29,6 +29,7 @@ import {
   DEFAULT_INVOICE_SETTINGS, DEFAULT_QUOTATION_SETTINGS, PAPER_SIZES,
   DEFAULT_LAYOUT_SECTIONS, resolveInvoiceTemplateLogoPath,
   applyAllInvoiceComponentsPreset,
+  alignLayoutSectionsWithDisplayOptions,
   applyReferenceInvoicePreset,
   applyProfessionalInvoicePreset,
   REFERENCE_GST_TEMPLATE_ID,
@@ -1010,13 +1011,19 @@ export default function InvoiceSettingsPage() {
       ...(useReferenceSample ? REFERENCE_GST_PREVIEW_SAMPLE : {}),
       ...(previewSampleOverrides || {}),
     }
+    const useLiveVendor = Boolean(vendor)
+    const vendorGstin = String(vendor?.gstin || '').trim()
+    const vendorPan =
+      String(vendor?.pan_number || '').trim().toUpperCase()
+      || panFromGstin(vendorGstin)
+      || (useLiveVendor ? '' : String(merged.vendor_pan || ''))
     return {
       ...merged,
       vendor_name: vendor?.business_name || merged.vendor_name,
-      vendor_gstin: vendor?.gstin || merged.vendor_gstin,
-      vendor_pan: vendor?.pan_number || panFromGstin(vendor?.gstin) || merged.vendor_pan,
-      vendor_phone: vendor?.primary_phone || merged.vendor_phone,
-      vendor_email: vendor?.primary_email || 'billing@example.com',
+      vendor_gstin: vendorGstin || (useLiveVendor ? '' : merged.vendor_gstin),
+      vendor_pan: vendorPan,
+      vendor_phone: vendor?.primary_phone || (useLiveVendor ? '' : merged.vendor_phone),
+      vendor_email: vendor?.primary_email || (useLiveVendor ? '' : merged.vendor_email),
       vendor_address: vendor?.street_address
         ? { street: vendor.street_address, city: vendor.city || '', state: vendor.state || '', postal_code: vendor.postal_code || '' }
         : merged.vendor_address,
@@ -1084,18 +1091,22 @@ export default function InvoiceSettingsPage() {
     const run = async () => {
       setPreviewAssetsLoading(true)
       try {
-        const generated = await buildInvoicePreviewHtml(sampleData, settings, window.location.origin)
-        if (cancelled) return
         const stored = (previewPagesHtmlRef.current || settings.template_pages_html || '').trim()
-        setPreviewHtml(mergeInvoiceTemplatePages(generated, { template_pages_html: stored || undefined }, true))
+        const generated = await buildInvoicePreviewHtml(sampleData, settings, window.location.origin, {
+          mergeEditable: true,
+          templatePagesHtmlOverride: stored || undefined,
+        })
+        if (cancelled) return
+        setPreviewHtml(generated)
       } catch {
         if (cancelled) return
         try {
-          const fallback = generateInvoiceHtml(sampleData, settings, window.location.origin)
           const stored = (previewPagesHtmlRef.current || settings.template_pages_html || '').trim()
-          setPreviewHtml(
-            mergeInvoiceTemplatePages(fallback, { template_pages_html: stored || undefined }, true),
-          )
+          const fallback = await buildInvoicePreviewHtml(sampleData, settings, window.location.origin, {
+            mergeEditable: true,
+            templatePagesHtmlOverride: stored || undefined,
+          })
+          setPreviewHtml(fallback)
         } catch {
           /* keep last good previewHtml on transient fetch/generate errors */
         }
@@ -1120,10 +1131,13 @@ export default function InvoiceSettingsPage() {
     }
     const run = async () => {
       try {
-        const generated = await buildInvoicePreviewHtml(sampleData, pm, window.location.origin)
+        const stored = (posPreviewPagesHtmlRef.current || pm.template_pages_html || '').trim()
+        const generated = await buildInvoicePreviewHtml(sampleData, pm, window.location.origin, {
+          mergeEditable: true,
+          templatePagesHtmlOverride: stored || undefined,
+        })
         if (cancelled) return
-        const stored = posPreviewPagesHtmlRef.current || pm.template_pages_html
-        setPosPreviewHtml(mergeInvoiceTemplatePages(generated, { template_pages_html: stored }, true))
+        setPosPreviewHtml(generated)
       } catch {
         /* keep last good posPreviewHtml */
       }
@@ -1137,7 +1151,10 @@ export default function InvoiceSettingsPage() {
     // Any Design/Content change must drop a frozen single-page snapshot, otherwise
     // the editable preview keeps showing the old generated HTML.
     setSettings(prev => {
-      const next: InvoiceSettings = { ...prev, [key]: value }
+      let next: InvoiceSettings = { ...prev, [key]: value }
+      if (key !== 'template_pages_html' && key !== 'layout_sections') {
+        next = alignLayoutSectionsWithDisplayOptions(next)
+      }
       if (key !== 'template_pages_html' && prev.template_pages_html) {
         next.template_pages_html = ''
       }
@@ -1148,7 +1165,7 @@ export default function InvoiceSettingsPage() {
 
   const setAmountInWords = useCallback((enabled: boolean) => {
     setSettings(prev => {
-      const next: InvoiceSettings = { ...prev, show_amount_in_words: enabled }
+      let next: InvoiceSettings = { ...prev, show_amount_in_words: enabled }
       if (enabled) {
         if (prev.template === REFERENCE_GST_TEMPLATE_ID) {
           next.amount_in_words_position = 'footer'
@@ -1158,6 +1175,7 @@ export default function InvoiceSettingsPage() {
           next.amount_in_words_position = 'totals'
         }
       }
+      next = alignLayoutSectionsWithDisplayOptions(next)
       if (prev.template_pages_html) next.template_pages_html = ''
       return next
     })
@@ -2572,8 +2590,32 @@ export default function InvoiceSettingsPage() {
 
           {/* ── Display Options (2-col grid) ── */}
           <div className="border rounded-xl overflow-hidden">
-            <div className="px-3 py-2 bg-gray-50 border-b">
+            <div className="px-3 py-2 bg-gray-50 border-b flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-gray-600 uppercase tracking-wide">Display Options</span>
+              <button
+                type="button"
+                className="text-[10px] font-medium text-primary hover:underline shrink-0"
+                onClick={() => {
+                  setPreviewPagesHtml('')
+                  setSettings(prev => {
+                    const next = applyAllInvoiceComponentsPreset(prev)
+                    next.template = prev.template
+                    next.color = prev.color
+                    next.logo_url = prev.logo_url
+                    next.logo_shape = prev.logo_shape
+                    next.website_url = prev.website_url
+                    next.bank_details = prev.bank_details
+                    next.signature_url = prev.signature_url
+                    next.signature_text = prev.signature_text
+                    next.default_payment_terms = prev.default_payment_terms
+                    if (prev.template_pages_html) next.template_pages_html = ''
+                    return next
+                  })
+                  toast.success('All display options enabled — check the preview')
+                }}
+              >
+                Enable all
+              </button>
             </div>
             <div className="grid grid-cols-2 gap-px bg-gray-100 p-px">
               {([

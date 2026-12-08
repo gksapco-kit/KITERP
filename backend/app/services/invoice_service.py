@@ -27,6 +27,31 @@ from app.services.invoice_numbering import (
 log = logging.getLogger(__name__)
 
 
+def _address_has_data(addr) -> bool:
+    if not addr or not isinstance(addr, dict):
+        return False
+    for key in ("street", "street_address", "city", "state", "pincode", "postal_code", "zip"):
+        val = addr.get(key)
+        if val is not None and str(val).strip():
+            return True
+    return False
+
+
+def _customer_billing_address_snapshot(customer: Customer | None) -> dict | None:
+    if not customer:
+        return None
+    bill = customer.billing_address
+    if _address_has_data(bill):
+        return bill
+    ships = customer.shipping_addresses if isinstance(customer.shipping_addresses, list) else []
+    if ships:
+        idx = customer.default_address_index or 0
+        pick = ships[idx] if 0 <= idx < len(ships) else ships[0]
+        if _address_has_data(pick):
+            return pick
+    return None
+
+
 def _parse_optional_date(val) -> date | None:
     """Coerce API date strings (YYYY-MM-DD) for asyncpg DATE columns."""
     if val is None or val == '':
@@ -401,6 +426,11 @@ class InvoiceService:
         if linked and not order_number:
             order_number = getattr(linked, "order_number", None)
 
+        billing_address = data.get("billing_address")
+        if not _address_has_data(billing_address) and cust_uuid:
+            customer_row = await self.db.get(Customer, cust_uuid)
+            billing_address = _customer_billing_address_snapshot(customer_row) or billing_address
+
         invoice = Invoice(
             vendor_id=vendor_id,
             customer_id=cust_uuid,
@@ -415,7 +445,7 @@ class InvoiceService:
             customer_email=data.get("customer_email"),
             customer_phone=data.get("customer_phone"),
             customer_gstin=data.get("customer_gstin"),
-            billing_address=data.get("billing_address"),
+            billing_address=billing_address,
             shipping_address=data.get("shipping_address"),
             vendor_name=vendor.business_name,
             vendor_gstin=vendor.gstin,
