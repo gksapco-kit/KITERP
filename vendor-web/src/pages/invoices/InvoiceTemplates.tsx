@@ -586,8 +586,8 @@ function DocumentNumberingSettings({
   return (
     <AccordionSection title="Document numbering" defaultOpen>
       <p className="text-xs text-gray-500 leading-relaxed mb-2">
-        New {documentLabel}s use <span className="font-mono text-gray-700">prefix / financial year / sequence</span>
-        {settings.number_suffix?.trim() ? ' plus your suffix' : ''}. Existing numbers are not changed.
+        New {documentLabel}s use <span className="font-mono text-gray-700">prefix / invoice number</span>
+        {settings.number_suffix?.trim() ? ' - suffix' : ''}. Existing numbers are not changed.
       </p>
       <div className="grid grid-cols-2 gap-2">
         <div>

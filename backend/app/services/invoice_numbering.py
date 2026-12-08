@@ -79,8 +79,15 @@ def resolve_number_prefix_suffix_with_overrides(
 
 
 def format_invoice_number(prefix: str, financial_year: str, sequence: int, suffix: str = "") -> str:
-    fy_short = financial_year.replace("-", "")
-    base = f"{prefix}/{fy_short}/{sequence:04d}"
+    """Build display number: ``PREFIX/SEQUENCE`` or ``PREFIX/SEQUENCE-SUFFIX``.
+
+    ``financial_year`` is retained for callers (FY-scoped sequence in DB) but not shown in the number.
+    """
+    _ = financial_year
+    seq = int(sequence)
+    if seq < 1:
+        seq = 1
+    base = f"{prefix}/{seq}"
     if suffix:
         return f"{base}-{suffix}"
     return base

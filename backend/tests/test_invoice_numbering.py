@@ -39,7 +39,8 @@ def test_pos_receipt_overrides_for_receipt_type():
 
 
 def test_format_invoice_number_with_suffix():
-    assert format_invoice_number("INV", "2025-26", 5, "X") == "INV/202526/0005-X"
+    assert format_invoice_number("INV", "2025-26", 5, "X") == "INV/5-X"
+    assert format_invoice_number("INV", "2025-26", 9091, "") == "INV/9091"
 
 
 def test_per_create_overrides_ignore_saved_settings():

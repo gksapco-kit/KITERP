@@ -1436,11 +1436,12 @@ export function currentIndianFinancialYearShort(date = new Date()): string {
   return `${y - 1}${String(y).slice(-2)}`
 }
 
-/** Preview next number format from prefix/suffix settings (sequence shown as 0001). */
+/** Preview next number format from prefix/suffix settings (sample sequence 1). */
 export function previewDocumentNumber(
   prefix: string | undefined,
   suffix: string | undefined,
   defaultPrefix: string,
+  sequence = 1,
 ): string {
   const cleaned = (prefix || '')
     .trim()
@@ -1449,7 +1450,8 @@ export function previewDocumentNumber(
     .replace(/\/+/g, '/')
     .replace(/^\/|\/$/g, '')
   const p = (cleaned || defaultPrefix).slice(0, 24)
-  const base = `${p}/${currentIndianFinancialYearShort()}/0001`
+  const seq = Math.max(1, Math.min(999999, Math.floor(Number(sequence) || 1)))
+  const base = `${p}/${seq}`
   const s = (suffix || '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 16)
   return s ? `${base}-${s}` : base
 }

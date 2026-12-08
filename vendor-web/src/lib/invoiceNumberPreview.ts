@@ -21,7 +21,7 @@ export function previewDocumentNumber(
     .replace(/^\/|\/$/g, '')
   const p = (cleaned || defaultPrefix).slice(0, 24)
   const seq = Math.max(1, Math.min(999999, Math.floor(Number(sequence) || 1)))
-  const base = `${p}/${currentIndianFinancialYearShort()}/${String(seq).padStart(4, '0')}`
+  const base = `${p}/${seq}`
   const s = (suffix || '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 16)
   return s ? `${base}-${s}` : base
 }
