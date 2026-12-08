@@ -18,17 +18,27 @@ const EDITABLE_STYLES = `
 export const A4_SHEET_WIDTH_PX = 794
 
 /** Keep shaped header logos from being stretched by generic `img { height: auto }` preview/PDF rules. */
+/** Sharper text in preview iframes and html2canvas rasterization. */
+export const INVOICE_DOCUMENT_TEXT_RENDER_CSS = `
+html,body,.page,.page *{
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+  text-rendering:geometricPrecision;
+}
+`
+
 /** Rules outside @media so html2canvas / off-screen PDF capture paints text (screen-only CSS is skipped). */
 export function invoiceDocumentCaptureCss(paperSize?: string): string {
   const thermal = paperSize === '2inch' || paperSize === '3inch' || paperSize === '4inch'
-  if (thermal) return ''
+  if (thermal) return INVOICE_DOCUMENT_TEXT_RENDER_CSS
   const w = A4_SHEET_WIDTH_PX
   return `
 html,body{margin:0!important;padding:0!important;background:#fff!important;width:${w}px!important;max-width:${w}px!important;box-sizing:border-box!important;text-align:left!important}
-.page{margin:0 auto!important;width:${w}px!important;max-width:${w}px!important;box-sizing:border-box!important;background:#fff!important;zoom:1!important;transform:none!important;text-align:left!important}
+.page{margin:0 auto!important;width:${w}px!important;max-width:${w}px!important;box-sizing:border-box!important;background:#fff!important;transform:none!important;text-align:left!important}
 .inv-gst-meta-bar,.inv-gst-meta-bar *{visibility:visible!important;opacity:1!important}
 .inv-gst-meta-bar strong{color:#111827!important;font-weight:700!important;-webkit-text-fill-color:#111827!important}
 .inv-gst-meta-bar span{color:#4b5563!important}
+${INVOICE_DOCUMENT_TEXT_RENDER_CSS}
 `
 }
 
@@ -111,7 +121,7 @@ html,body{
 .page{
   margin:0!important;width:${w}px!important;min-width:${w}px!important;max-width:${w}px!important;
   padding:22px 18px!important;
-  box-sizing:border-box!important;background:#fff!important;zoom:1!important;transform:none!important;
+  box-sizing:border-box!important;background:#fff!important;transform:none!important;
   overflow:visible!important;text-align:left!important;border-radius:0!important;box-shadow:none!important;
   border:none!important;
 }

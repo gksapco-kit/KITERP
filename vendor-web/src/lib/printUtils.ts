@@ -19,6 +19,33 @@ import { A4_SHEET_WIDTH_PX } from '@/lib/documentPreview'
 const PDF_EXPORT_ROOT_ID = 'kiterp-pdf-export-root'
 const PDF_EXPORT_WRAP_ID = 'kiterp-pdf-export-wrap'
 
+/** Default html2canvas scale — higher = sharper text in exported PDFs (file size grows). */
+export const DEFAULT_PDF_CANVAS_SCALE = 3
+
+export type PdfExportOpts = {
+  margin?: number
+  orientation?: 'portrait' | 'landscape'
+  imageQuality?: number
+  /** html2canvas `scale` (1–4). Invoices default to 3 for readable small type. */
+  canvasScale?: number
+  imageType?: 'jpeg' | 'png'
+}
+
+function resolvePdfCanvasScale(explicit?: number): number {
+  if (explicit != null && Number.isFinite(explicit)) {
+    return Math.min(4, Math.max(1, explicit))
+  }
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
+  return Math.min(4, Math.max(DEFAULT_PDF_CANVAS_SCALE, Math.ceil(dpr * 1.5)))
+}
+
+function readPageFontZoom(el: HTMLElement): number {
+  const page = el.classList.contains('page') ? el : el.querySelector('.page')
+  if (!page) return 1
+  const z = parseFloat(getComputedStyle(page as HTMLElement).zoom || '1')
+  return Number.isFinite(z) && z > 0 ? z : 1
+}
+
 function removePdfExportNodes(): void {
   document.getElementById(PDF_EXPORT_WRAP_ID)?.remove()
   document.querySelectorAll(`#${PDF_EXPORT_ROOT_ID}`).forEach(el => el.remove())
@@ -32,7 +59,7 @@ html,body{
 }
 .page{
   width:${A4_SHEET_WIDTH_PX}px!important;min-width:${A4_SHEET_WIDTH_PX}px!important;max-width:${A4_SHEET_WIDTH_PX}px!important;
-  margin:0!important;padding:22px 18px!important;zoom:1!important;transform:none!important;overflow:visible!important;
+  margin:0!important;padding:22px 18px!important;transform:none!important;overflow:visible!important;
   box-sizing:border-box!important;border-radius:0!important;box-shadow:none!important;background:#fff!important;border:none!important;
 }
 table{width:100%!important;max-width:100%!important;table-layout:fixed!important}
@@ -108,9 +135,10 @@ function mountPdfExportHtml(html: string): HTMLElement {
   return target
 }
 
-function measurePdfCaptureSize(el: HTMLElement): { width: number; height: number } {
+function measurePdfCaptureSize(el: HTMLElement, fontZoom = 1): { width: number; height: number } {
   void el.offsetHeight
-  const width = A4_SHEET_WIDTH_PX
+  const z = fontZoom > 0 ? fontZoom : 1
+  const width = Math.ceil(A4_SHEET_WIDTH_PX * z)
   const height = Math.max(
     320,
     el.scrollHeight,
@@ -120,15 +148,20 @@ function measurePdfCaptureSize(el: HTMLElement): { width: number; height: number
   return { width, height }
 }
 
-function pdfCaptureTarget(target: HTMLElement): {
+function pdfCaptureTarget(
+  target: HTMLElement,
+  canvasScale = DEFAULT_PDF_CANVAS_SCALE,
+): {
   target: HTMLElement
   html2canvas: Record<string, unknown>
 } {
-  const { width, height } = measurePdfCaptureSize(target)
+  const fontZoom = readPageFontZoom(target)
+  const { width, height } = measurePdfCaptureSize(target, fontZoom)
+  const scale = resolvePdfCanvasScale(canvasScale)
   return {
     target,
     html2canvas: {
-      scale: 2,
+      scale,
       x: 0,
       y: 0,
       scrollX: 0,
@@ -147,7 +180,6 @@ function pdfCaptureTarget(target: HTMLElement): {
           applyPdfSheetLayout(page)
           page.style.setProperty('padding', '22px 18px', 'important')
           page.style.setProperty('transform', 'none', 'important')
-          page.style.setProperty('zoom', '1', 'important')
         }
       },
     },
@@ -321,18 +353,19 @@ async function loadHtml2Pdf(): Promise<Html2PdfFn> {
 export async function downloadAsPdf(
   html: string,
   filename: string,
-  opts: { margin?: number; orientation?: 'portrait' | 'landscape'; imageQuality?: number } = {},
+  opts: PdfExportOpts = {},
 ): Promise<void> {
   const safeName     = filename.replace(/[^a-zA-Z0-9_\-. ]/g, '_')
   const margin       = Math.max(0, opts.margin ?? 0)
   const orientation  = opts.orientation ?? 'portrait'
   const imageQuality = Math.min(1, Math.max(0.5, opts.imageQuality ?? 0.98))
+  const imageType    = opts.imageType ?? 'jpeg'
 
   const container = mountPdfExportHtml(html)
 
   try {
     await waitForImagesIn(container)
-    const { target, html2canvas: canvasOpts } = pdfCaptureTarget(container)
+    const { target, html2canvas: canvasOpts } = pdfCaptureTarget(container, opts.canvasScale)
     const h2p = await loadHtml2Pdf()
 
     type Chain = {
@@ -345,7 +378,7 @@ export async function downloadAsPdf(
       .set({
         margin,
         filename:    safeName,
-        image:       { type: 'jpeg', quality: imageQuality },
+        image:       imageType === 'png' ? { type: 'png' } : { type: 'jpeg', quality: imageQuality },
         html2canvas: {
           ...canvasOpts,
           useCORS:  true,
@@ -413,24 +446,25 @@ export function buildShareMessage(opts: {
  */
 export async function generatePdfBlob(
   html: string,
-  opts: { margin?: number; orientation?: 'portrait' | 'landscape'; imageQuality?: number } = {},
+  opts: PdfExportOpts = {},
 ): Promise<Blob | null> {
   const margin       = Math.max(0, opts.margin ?? 0)
   const orientation  = opts.orientation ?? 'portrait'
   const imageQuality = Math.min(1, Math.max(0.5, opts.imageQuality ?? 0.98))
+  const imageType    = opts.imageType ?? 'jpeg'
 
   const container = mountPdfExportHtml(html)
 
   try {
     await waitForImagesIn(container)
-    const { target, html2canvas: canvasOpts } = pdfCaptureTarget(container)
+    const { target, html2canvas: canvasOpts } = pdfCaptureTarget(container, opts.canvasScale)
     const h2p = await loadHtml2Pdf()
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const chain = (h2p as any)()
     const blob: Blob = await chain
       .set({
         margin,
-        image:       { type: 'jpeg', quality: imageQuality },
+        image:       imageType === 'png' ? { type: 'png' } : { type: 'jpeg', quality: imageQuality },
         html2canvas: { ...canvasOpts, useCORS: true, logging: false, letterRendering: true },
         jsPDF:       { unit: 'pt', format: 'a4', orientation, hotfixes: ['px_scaling'] },
         pagebreak:   { mode: ['css', 'legacy'] },
@@ -460,7 +494,7 @@ export async function shareInvoiceViaWhatsApp(opts: {
   filename: string
   phone?: string | null
   textMessage: string
-  pdfOpts?: { margin?: number; orientation?: 'portrait' | 'landscape'; imageQuality?: number }
+  pdfOpts?: PdfExportOpts
 }): Promise<void> {
   const { html, filename, phone, textMessage, pdfOpts } = opts
   const safeName = filename.endsWith('.pdf') ? filename : `${filename}.pdf`

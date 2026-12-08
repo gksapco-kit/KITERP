@@ -394,7 +394,6 @@ function InvoiceDocumentPreview({
         object-fit:contain!important;width:auto!important;height:auto!important;
         max-width:100%!important;max-height:100%!important;
       }
-      .page { zoom: 1 !important; transform: none !important; }
       .inv-gst-meta-bar strong { color: #111827 !important; -webkit-text-fill-color: #111827 !important; font-weight: 700 !important; }
       .inv-gst-meta-bar span { color: #4b5563 !important; }
     `

@@ -4357,10 +4357,14 @@ export async function downloadInvoiceWithTemplate(
     s.paper_size,
   )
   const filename = `${String(inv.invoice_number || 'invoice').replace(/\//g, '-')}.pdf`
+  const imageQuality = s.pdf_image_quality ?? 0.98
   await downloadAsPdf(html, filename, {
     margin: 0,
     orientation: s.pdf_orientation ?? 'portrait',
-    imageQuality: s.pdf_image_quality ?? 0.98,
+    imageQuality,
+    canvasScale: 3,
+    // PNG avoids JPEG ringing on small invoice body text; JPEG still used at lower quality settings.
+    imageType: imageQuality >= 0.92 ? 'png' : 'jpeg',
   })
 }
 

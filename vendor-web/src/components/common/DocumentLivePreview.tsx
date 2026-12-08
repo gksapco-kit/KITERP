@@ -7,6 +7,7 @@ import {
   A4_SHEET_WIDTH_PX,
   createDefaultContinuationPage,
   injectPreviewFitCss,
+  INVOICE_DOCUMENT_TEXT_RENDER_CSS,
   wrapHtmlForScreenPreview,
 } from '@/lib/documentPreview'
 
@@ -132,6 +133,7 @@ export const DocumentLivePreview = memo(function DocumentLivePreview({
         .body-content { overflow-wrap: break-word; word-break: normal; }
         .body-content table, table { table-layout: auto; width: 100%; }
         th, td { word-break: normal; overflow-wrap: break-word; }
+        ${INVOICE_DOCUMENT_TEXT_RENDER_CSS}
       `
       doc.head.appendChild(style)
     }
@@ -300,7 +302,7 @@ export const DocumentLivePreview = memo(function DocumentLivePreview({
   const scaledWidth = sheetContainerWidth ?? '100%'
   const scaledHeight = Math.ceil(frameHeight * scale)
   const multiPage = pageCount > 1
-  const useTransformScale = scale !== 1
+  const useZoomFit = !thermal && scale !== 1
 
   return (
     <div className="min-w-0 space-y-3 lg:sticky lg:top-4 lg:self-start">
@@ -440,17 +442,9 @@ export const DocumentLivePreview = memo(function DocumentLivePreview({
             )}
             <div
               style={
-                useTransformScale
-                  ? {
-                    width: documentWidth,
-                    height: frameHeight,
-                    transform: `scale(${scale})`,
-                    transformOrigin: 'top left',
-                  }
-                  : {
-                    width: thermal ? '100%' : documentWidth,
-                    height: frameHeight,
-                  }
+                useZoomFit
+                  ? { width: documentWidth, height: frameHeight, zoom: scale }
+                  : { width: thermal ? '100%' : documentWidth, height: frameHeight }
               }
             >
               <iframe
