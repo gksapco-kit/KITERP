@@ -31,6 +31,11 @@ import {
   printInvoice,
   buildInvoiceDocumentHtml,
   downloadInvoiceWithTemplate,
+  generateInvoicePdfBlobFromDocumentHtml,
+  downloadInvoicePdfBlobIfReady,
+  documentHtmlNeedsMediaEmbed,
+  invoiceExportHtmlHasEmbeddedMedia,
+  invoicePdfFilename,
   preloadPdfEngine,
   DEFAULT_INVOICE_SETTINGS,
   DEFAULT_QUOTATION_SETTINGS,
@@ -791,6 +796,8 @@ export default function InvoiceDetail() {
   const [previewLoading, setPreviewLoading] = useState(true)
   const [pdfDownloading, setPdfDownloading] = useState(false)
   const pdfBusyRef = useRef(false)
+  const pdfWarmCacheRef = useRef<{ sourceHtml: string; blob: Blob; filename: string } | null>(null)
+  const pdfWarmGenRef = useRef(0)
 
   const loadCustomerForDocument = useCallback(
     (customerId: string) => vendorApi.getCustomer(customerId),
@@ -812,10 +819,16 @@ export default function InvoiceDetail() {
     pdfBusyRef.current = true
     const record = inv as Record<string, unknown>
     const s = fullLayoutInvoiceSettings(record, resolveDocSettings(record, effectiveSettings(record)))
+    const previewReady = previewHtml && !documentHtmlNeedsMediaEmbed(previewHtml)
+    if (previewReady && downloadInvoicePdfBlobIfReady(previewHtml, pdfWarmCacheRef.current)) {
+      toast.success('PDF downloaded')
+      pdfBusyRef.current = false
+      return
+    }
     flushSync(() => setPdfDownloading(true))
     try {
       await downloadInvoiceWithTemplate(record, s, '', {
-        prebuiltHtml: previewHtml || undefined,
+        prebuiltRawHtml: previewReady ? previewHtml : undefined,
         loadCustomer: loadCustomerForDocument,
         loadProduct: loadProductForDocument,
         loadProductCatalog: loadProductCatalogForDocument,
@@ -827,7 +840,7 @@ export default function InvoiceDetail() {
       setPdfDownloading(false)
       pdfBusyRef.current = false
     }
-  }, [inv, settingsLoading, effectiveSettings, previewHtml, loadCustomerForDocument, loadProductForDocument, loadProductCatalogForDocument])
+  }, [inv, settingsLoading, effectiveSettings, loadCustomerForDocument, loadProductForDocument, loadProductCatalogForDocument])
 
   const handlePrint = useCallback(async () => {
     if (!inv || settingsLoading) return
@@ -838,7 +851,7 @@ export default function InvoiceDetail() {
       loadProduct: loadProductForDocument,
       loadProductCatalog: loadProductCatalogForDocument,
     })
-  }, [inv, settingsLoading, effectiveSettings, loadCustomerForDocument, loadProductForDocument, loadProductCatalogForDocument])
+  }, [inv, settingsLoading, effectiveSettings, previewHtml, loadCustomerForDocument, loadProductForDocument, loadProductCatalogForDocument])
 
   useEffect(() => {
     if (!inv || settingsLoading) {
@@ -846,6 +859,9 @@ export default function InvoiceDetail() {
       return
     }
     let cancelled = false
+    const gen = pdfWarmGenRef.current + 1
+    pdfWarmGenRef.current = gen
+    pdfWarmCacheRef.current = null
     const run = async () => {
       setPreviewLoading(true)
       const invRecord = inv as Record<string, unknown>
@@ -859,6 +875,15 @@ export default function InvoiceDetail() {
         if (cancelled) return
         setPreviewHtml(html)
         preloadPdfEngine()
+        void generateInvoicePdfBlobFromDocumentHtml(html, s).then((blob) => {
+          if (cancelled || pdfWarmGenRef.current !== gen || !blob?.size) return
+          if (!invoiceExportHtmlHasEmbeddedMedia(html)) return
+          pdfWarmCacheRef.current = {
+            sourceHtml: html,
+            blob,
+            filename: invoicePdfFilename(invRecord),
+          }
+        })
       } catch {
         if (!cancelled) setPreviewHtml('')
       } finally {

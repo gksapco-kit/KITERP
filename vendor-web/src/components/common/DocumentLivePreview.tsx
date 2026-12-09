@@ -8,8 +8,10 @@ import {
   createDefaultContinuationPage,
   injectPreviewFitCss,
   INVOICE_DOCUMENT_TEXT_RENDER_CSS,
+  invoicePageSheetNormalizeCss,
   wrapHtmlForScreenPreview,
 } from '@/lib/documentPreview'
+import { readPageFontZoom } from '@/lib/printUtils'
 
 const DEFAULT_SCALE = 1
 const DEFAULT_WIDTH = A4_SHEET_WIDTH_PX
@@ -87,7 +89,10 @@ export const DocumentLivePreview = memo(function DocumentLivePreview({
     const update = () => {
       const available = el.clientWidth - PREVIEW_PAD_X
       if (available <= 0) return
-      const fit = Math.min(1, Math.max(MIN_FIT_SCALE, available / documentWidth))
+      const page = iframeRef.current?.contentDocument?.querySelector('.page') as HTMLElement | null
+      const pageZoom = page ? readPageFontZoom(page) : 1
+      const effectiveWidth = documentWidth * pageZoom
+      const fit = Math.min(1, Math.max(MIN_FIT_SCALE, available / effectiveWidth))
       setContainerFitScale(fit)
     }
     update()
@@ -124,8 +129,9 @@ export const DocumentLivePreview = memo(function DocumentLivePreview({
       style.id = 'kiterp-preview-fit'
       const pageW = thermal ? '100%' : `${documentWidth}px`
       style.textContent = `
-        html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; overflow-x: hidden !important; overflow-y: hidden !important; width: ${thermal ? '100%' : `${documentWidth}px`} !important; max-width: 100% !important; text-align: left !important; }
-        .page { margin: 0 !important; min-height: 0 !important; max-width: ${pageW} !important; width: ${thermal ? '100%' : `${documentWidth}px`} !important; box-sizing: border-box !important; text-align: left !important; }
+        html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; overflow-x: visible !important; overflow-y: hidden !important; width: ${thermal ? '100%' : `${documentWidth}px`} !important; max-width: 100% !important; text-align: left !important; }
+        .page { margin: 0 !important; min-height: 0 !important; min-width: 0 !important; overflow: visible !important; max-width: ${pageW} !important; width: ${thermal ? '100%' : `${documentWidth}px`} !important; box-sizing: border-box !important; text-align: left !important; }
+        ${invoicePageSheetNormalizeCss(paperSize)}
         .inv-header-row { text-align: left !important; }
         .inv-vendor-identity:not(.inv-vendor-header-meta) { text-align: left !important; }
         .inv-vendor-header-meta { text-align: center !important; align-items: center !important; }

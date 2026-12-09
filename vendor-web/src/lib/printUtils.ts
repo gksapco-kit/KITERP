@@ -16,7 +16,7 @@ import { resolveApiBaseUrl } from '@/lib/apiBase'
 import { getAccessToken } from '@/lib/authTokenStorage'
 import { useVendorStore } from '@/stores/vendorStore'
 import { stripActiveContent, withNoScriptCsp, writeSafeHtml } from '@/lib/htmlSafety'
-import { A4_SHEET_WIDTH_PX } from '@/lib/documentPreview'
+import { A4_SHEET_WIDTH_PX, INVOICE_DOC_FOOTER_IMG_CSS, invoicePageSheetNormalizeCss } from '@/lib/documentPreview'
 
 const PDF_EXPORT_ROOT_ID = 'kiterp-pdf-export-root'
 const PDF_EXPORT_WRAP_ID = 'kiterp-pdf-export-wrap'
@@ -44,7 +44,7 @@ function resolvePdfCanvasScale(explicit?: number): number {
   return DEFAULT_PDF_CANVAS_SCALE
 }
 
-function readPageFontZoom(el: HTMLElement): number {
+export function readPageFontZoom(el: HTMLElement): number {
   const page = el.classList.contains('page') ? el : el.querySelector('.page')
   if (!page) return 1
   const z = parseFloat(getComputedStyle(page as HTMLElement).zoom || '1')
@@ -64,12 +64,15 @@ html,body{
 }
 .page{
   width:${A4_SHEET_WIDTH_PX}px!important;min-width:${A4_SHEET_WIDTH_PX}px!important;max-width:${A4_SHEET_WIDTH_PX}px!important;
-  margin:0!important;padding:22px 18px!important;transform:none!important;overflow:visible!important;
+  margin:0!important;padding:22px 24px 28px 18px!important;transform:none!important;overflow:visible!important;
   box-sizing:border-box!important;border-radius:0!important;box-shadow:none!important;background:#fff!important;border:none!important;
 }
+.inv-doc-legal-footer{display:block!important;overflow:visible!important;visibility:visible!important}
 table{width:100%!important;max-width:100%!important;table-layout:fixed!important}
 th,td{white-space:normal!important;overflow-wrap:break-word!important}
 .inv-header-row{width:100%!important;max-width:100%!important}
+${invoicePageSheetNormalizeCss()}
+${INVOICE_DOC_FOOTER_IMG_CSS}
 `
 
 async function waitForImagesIn(root: HTMLElement): Promise<void> {
@@ -83,6 +86,21 @@ async function waitForImagesIn(root: HTMLElement): Promise<void> {
       })
     }),
   )
+}
+
+/** Let flex / zoom / footer images settle before the final pdf capture measure. */
+async function settlePdfExportLayout(container: HTMLElement): Promise<void> {
+  const doc = container.ownerDocument
+  if (doc) bakeFooterImagesForCanvas(doc)
+  syncPdfExportFrameHeight(container)
+  void container.offsetHeight
+  await new Promise<void>(resolve => {
+    requestAnimationFrame(() => {
+      syncPdfExportFrameHeight(container)
+      void container.offsetHeight
+      resolve()
+    })
+  })
 }
 
 function applyPdfSheetLayout(el: HTMLElement): void {
@@ -136,21 +154,134 @@ function mountPdfExportHtml(html: string): HTMLElement {
   doc.body.style.padding = '0'
   doc.body.style.overflow = 'visible'
   void target.offsetHeight
-  iframe.style.height = `${measurePdfCaptureSize(target).height}px`
+  syncPdfExportFrameHeight(target)
   return target
+}
+
+/** Expand the off-screen export iframe after images load so footer signature/QR are not clipped. */
+export function syncPdfExportFrameHeight(target: HTMLElement): void {
+  const h = measurePdfCaptureSize(target).height
+  const iframe = document.getElementById(PDF_EXPORT_WRAP_ID) as HTMLIFrameElement | null
+  if (iframe) iframe.style.height = `${h}px`
+  const doc = target.ownerDocument
+  if (doc?.documentElement) {
+    doc.documentElement.style.minHeight = `${h}px`
+    doc.documentElement.style.overflow = 'visible'
+  }
+  if (doc?.body) {
+    doc.body.style.minHeight = `${h}px`
+    doc.body.style.overflow = 'visible'
+  }
+}
+
+/** Deepest painted bottom edge relative to `root` (captures legal line below flex/auto footers). */
+function measureContentBottomPx(root: HTMLElement): number {
+  const top = root.getBoundingClientRect().top
+  let bottom = root.scrollHeight
+  const nodes = root.querySelectorAll('*')
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i]
+    if (!(node instanceof HTMLElement)) continue
+    const rect = node.getBoundingClientRect()
+    if (rect.height <= 0 && rect.width <= 0) continue
+    bottom = Math.max(bottom, rect.bottom - top)
+  }
+  const legal = root.querySelector('.inv-doc-legal-footer') as HTMLElement | null
+  if (legal) {
+    const lr = legal.getBoundingClientRect()
+    bottom = Math.max(bottom, lr.bottom - top + 8)
+  }
+  const doc = root.ownerDocument
+  if (doc?.body && doc.body !== root) {
+    bottom = Math.max(bottom, doc.body.scrollHeight)
+  }
+  return Math.ceil(bottom)
+}
+
+function measureContentRightPx(root: HTMLElement): number {
+  const left = root.getBoundingClientRect().left
+  let right = root.scrollWidth
+  const nodes = root.querySelectorAll('*')
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i]
+    if (!(node instanceof HTMLElement)) continue
+    const rect = node.getBoundingClientRect()
+    if (rect.width <= 0 && rect.height <= 0) continue
+    right = Math.max(right, rect.right - left)
+  }
+  return Math.ceil(right)
 }
 
 function measurePdfCaptureSize(el: HTMLElement, fontZoom = 1): { width: number; height: number } {
   void el.offsetHeight
   const z = fontZoom > 0 ? fontZoom : 1
-  const width = Math.ceil(A4_SHEET_WIDTH_PX * z)
+  const sheetW = A4_SHEET_WIDTH_PX
+  const width = Math.ceil(Math.max(
+    sheetW * z,
+    el.scrollWidth,
+    el.offsetWidth,
+    measureContentRightPx(el),
+    el.getBoundingClientRect().width * z,
+  ))
+  const contentBottom = measureContentBottomPx(el)
   const height = Math.max(
     320,
+    contentBottom,
     el.scrollHeight,
     el.offsetHeight,
     Math.ceil(el.getBoundingClientRect().height),
-  ) + 20
+  ) + 96
   return { width, height }
+}
+
+function bakeFooterImagesForCanvas(doc: Document): void {
+  doc.querySelectorAll('img.inv-doc-signature, img.inv-doc-qr').forEach((node) => {
+    const img = node as HTMLImageElement
+    img.style.setProperty('object-fit', 'contain', 'important')
+    img.style.setProperty('background', '#ffffff', 'important')
+    const nh = img.naturalHeight || 0
+    const nw = img.naturalWidth || 0
+    if (img.classList.contains('inv-doc-qr')) {
+      const inner = parseInt(img.getAttribute('data-qr-inner') || '64', 10) || 64
+      const quiet = parseInt(img.getAttribute('data-qr-quiet') || '8', 10) || 8
+      if (nh > 0 && nw > 0) {
+        const ratio = Math.min(inner / nh, inner / nw, 1)
+        const w = Math.max(1, Math.round(nw * ratio))
+        const h = Math.max(1, Math.round(nh * ratio))
+        img.style.setProperty('width', `${w}px`, 'important')
+        img.style.setProperty('height', `${h}px`, 'important')
+      }
+      img.style.setProperty('max-width', `${inner}px`, 'important')
+      img.style.setProperty('max-height', `${inner}px`, 'important')
+      img.style.setProperty('min-width', '0', 'important')
+      img.style.setProperty('min-height', '0', 'important')
+      img.style.setProperty('object-fit', 'contain', 'important')
+      img.style.setProperty('object-position', 'center center', 'important')
+      const padEl = img.closest('.inv-doc-qr-pad') as HTMLElement | null
+      if (padEl) {
+        padEl.style.setProperty('padding', `${quiet}px`, 'important')
+        padEl.style.setProperty('overflow', 'visible', 'important')
+        padEl.style.setProperty('background', '#ffffff', 'important')
+        padEl.style.setProperty('box-sizing', 'content-box', 'important')
+      }
+      const wrap = img.closest('.inv-doc-qr-wrap') as HTMLElement | null
+      if (wrap) {
+        wrap.style.setProperty('margin-right', '12px', 'important')
+        wrap.style.setProperty('padding-right', '4px', 'important')
+        wrap.style.setProperty('overflow', 'visible', 'important')
+      }
+      return
+    }
+    if (img.classList.contains('inv-doc-signature') && nh > 0 && nw > 0) {
+      const maxH = 88
+      const maxW = 220
+      const ratio = Math.min(maxH / nh, maxW / nw, 1)
+      const h = Math.max(1, Math.round(nh * ratio))
+      const w = Math.max(1, Math.round(nw * ratio))
+      img.style.setProperty('width', `${w}px`, 'important')
+      img.style.setProperty('height', `${h}px`, 'important')
+    }
+  })
 }
 
 function pdfCaptureTarget(
@@ -183,8 +314,16 @@ function pdfCaptureTarget(
         const page = clonedDoc.querySelector('.page') as HTMLElement | null
         if (page) {
           applyPdfSheetLayout(page)
-          page.style.setProperty('padding', '22px 18px', 'important')
+          page.style.setProperty('padding', '22px 24px 28px 18px', 'important')
           page.style.setProperty('transform', 'none', 'important')
+          page.style.setProperty('overflow', 'visible', 'important')
+        }
+        bakeFooterImagesForCanvas(clonedDoc)
+        const captureRoot = page ?? (clonedDoc.body as HTMLElement)
+        if (captureRoot) {
+          const h = measurePdfCaptureSize(captureRoot).height
+          captureRoot.style.setProperty('min-height', `${h}px`, 'important')
+          captureRoot.style.setProperty('padding-bottom', '28px', 'important')
         }
       },
     },
@@ -301,6 +440,21 @@ function firstResolvedDataUrl(producers: Array<() => Promise<string>>): Promise<
   })
 }
 
+/** ``/uploads/…`` path for the embed API (production settings often store absolute URLs). */
+export function normalizeStorageImageUrl(url: string): string {
+  const t = url.trim()
+  if (!t || t.startsWith('data:') || t.startsWith('blob:')) return t
+  try {
+    if (t.startsWith('http://') || t.startsWith('https://')) {
+      const path = new URL(t).pathname
+      if (path.startsWith('/uploads/')) return path
+    }
+  } catch {
+    /* ignore */
+  }
+  return t.startsWith('/') ? t : `/${t.replace(/^\/+/, '')}`
+}
+
 /** Server-side read from S3/disk when CDN redirect breaks canvas embedding (production PDFs). */
 async function fetchEmbedDataUrlViaApi(sourceUrl: string, headers: HeadersInit): Promise<string> {
   const trimmed = sourceUrl.trim()
@@ -344,20 +498,17 @@ export async function fetchAsDataUrl(url: string): Promise<string> {
     const t = candidate.trim()
     if (t && !t.startsWith('data:')) apiUrls.add(t)
   }
+  addApiUrl(normalizeStorageImageUrl(url))
   addApiUrl(url)
   addApiUrl(browserDisplayUrl(url))
   addApiUrl(resolveMediaUrl(url))
+  addApiUrl(normalizeStorageImageUrl(browserDisplayUrl(url)))
 
-  const producers: Array<() => Promise<string>> = []
-  for (const candidate of mediaFetchCandidates(url)) {
-    const u = candidate
-    producers.push(() => fetchResolvedAsDataUrl(u, headers))
-  }
-  for (const apiUrl of apiUrls) {
-    producers.push(() => fetchEmbedDataUrlViaApi(apiUrl, headers))
-  }
-
-  return firstResolvedDataUrl(producers)
+  const apiProducers = Array.from(apiUrls).map((apiUrl) => () => fetchEmbedDataUrlViaApi(apiUrl, headers))
+  const browserProducers = mediaFetchCandidates(url).map(
+    (resolved) => () => fetchResolvedAsDataUrl(resolved, headers),
+  )
+  return firstResolvedDataUrl([...apiProducers, ...browserProducers])
 }
 
 /**
@@ -445,8 +596,14 @@ export async function downloadAsPdf(
 
   try {
     await waitForImagesIn(container)
+    await settlePdfExportLayout(container)
     const { target, html2canvas: canvasOpts } = pdfCaptureTarget(container, opts.canvasScale)
     const h2p = opts.html2pdf ?? await loadHtml2Pdf()
+    const pageImageType = opts.imageType ?? 'jpeg'
+    const pageImage =
+      pageImageType === 'png'
+        ? { type: 'png' as const }
+        : { type: 'jpeg' as const, quality: imageQuality }
 
     type Chain = {
       set: (o: Record<string, unknown>) => Chain
@@ -458,7 +615,7 @@ export async function downloadAsPdf(
       .set({
         margin,
         filename:    safeName,
-        image:       imageType === 'png' ? { type: 'png' } : { type: 'jpeg', quality: imageQuality },
+        image:       pageImage,
         html2canvas: {
           ...canvasOpts,
           useCORS:  true,
@@ -520,6 +677,22 @@ export function buildShareMessage(opts: {
   return lines.filter(l => l !== undefined).join('\n')
 }
 
+/** Save a PDF blob to the browser Downloads folder (no html2pdf round-trip). */
+export function triggerBlobDownload(blob: Blob, filename: string): void {
+  if (!blob?.size) return
+  const safeName = filename.replace(/[^a-zA-Z0-9_\-. ]/g, '_')
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = safeName.endsWith('.pdf') ? safeName : `${safeName}.pdf`
+  a.rel = 'noopener'
+  a.style.display = 'none'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000)
+}
+
 /**
  * Generate a PDF Blob from invoice HTML without downloading it.
  * Used by the WhatsApp PDF sharing flow.
@@ -537,6 +710,7 @@ export async function generatePdfBlob(
 
   try {
     await waitForImagesIn(container)
+    await settlePdfExportLayout(container)
     const { target, html2canvas: canvasOpts } = pdfCaptureTarget(container, opts.canvasScale)
     const h2p = opts.html2pdf ?? await loadHtml2Pdf()
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

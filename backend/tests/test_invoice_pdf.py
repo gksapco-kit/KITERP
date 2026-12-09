@@ -413,6 +413,12 @@ async def test_load_print_embed_image_reads_company_logo_and_products(storage):
 def test_print_embed_storage_key_rejects_traversal():
     assert print_embed_storage_key("/uploads/vendor-logos/logo.png") == "vendor-logos/logo.png"
     assert print_embed_storage_key("/uploads/vendor-logos/../secrets.png") is None
+    assert print_embed_storage_key(
+        "https://vendor.example.com/uploads/vendor-signatures/abc123.png"
+    ) == "vendor-signatures/abc123.png"
+    assert print_embed_storage_key(
+        "https://vendor.example.com/uploads/vendor-qr-codes/qr1.png"
+    ) == "vendor-qr-codes/qr1.png"
 
 
 # ── FileService can't be walked out of uploads/ ──────────────────────────────

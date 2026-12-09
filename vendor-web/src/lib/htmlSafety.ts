@@ -24,6 +24,24 @@ export function escapeHtml(value: unknown): string {
 
 /** Keys whose value is deliberately HTML (the server sanitises it on save and on read). */
 const RAW_HTML_KEYS: ReadonlySet<string> = new Set(['template_pages_html'])
+/** Image URLs / data URLs must not be HTML-escaped (`&` in query strings would break `src`). */
+const MEDIA_URL_KEYS: ReadonlySet<string> = new Set([
+  'logo_url',
+  'signature_url',
+  'qr_code_url',
+  'vendor_logo_url',
+  'image_url',
+  'image',
+])
+
+function isTrustedMediaUrlString(value: string): boolean {
+  const t = value.trim()
+  if (!t) return false
+  const lower = t.toLowerCase()
+  if (lower.startsWith('data:image/')) return true
+  if (t.startsWith('/uploads/') || t.startsWith('/branding/')) return true
+  return lower.startsWith('http://') || lower.startsWith('https://')
+}
 const MAX_DEPTH = 8
 
 /**
@@ -39,7 +57,14 @@ export function escapeDocData<T>(value: T, rawKeys: ReadonlySet<string> = RAW_HT
   }
   const out: Record<string, unknown> = {}
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    out[key] = rawKeys.has(key) ? item : escapeDocData(item, rawKeys, depth + 1)
+    if (
+      rawKeys.has(key)
+      || (MEDIA_URL_KEYS.has(key) && typeof item === 'string' && isTrustedMediaUrlString(item))
+    ) {
+      out[key] = item
+    } else {
+      out[key] = escapeDocData(item, rawKeys, depth + 1)
+    }
   }
   return out as T
 }

@@ -27,20 +27,110 @@ html,body,.page,.page *{
 }
 `
 
+/**
+ * Force every A4 template onto the same sheet width — overrides per-template
+ * `margin:20px auto`, `overflow:hidden`, and `min-width` that clip left/right in preview/PDF.
+ */
+export function invoicePageSheetNormalizeCss(paperSize?: string): string {
+  const thermal = paperSize === '2inch' || paperSize === '3inch' || paperSize === '4inch'
+  if (thermal) return ''
+  const w = A4_SHEET_WIDTH_PX
+  return `
+.page{
+  margin:0 auto!important;
+  overflow:visible!important;
+  min-width:0!important;
+  width:${w}px!important;
+  max-width:${w}px!important;
+  box-sizing:border-box!important;
+}
+.page table{width:100%!important;max-width:100%!important;table-layout:fixed!important}
+.page .inv-header-row{width:100%!important;max-width:100%!important;box-sizing:border-box!important}
+.page .sidebar,.page .main{min-width:0!important;box-sizing:border-box!important}
+.page .main{flex:1 1 auto!important;max-width:100%!important}
+`
+}
+
+const INVOICE_SHEET_NORMALIZE_STYLE_ID = 'data-kiterp-sheet-normalize'
+
+/** Idempotent — inject sheet normalization into generated invoice HTML (preview + PDF + print). */
+export function injectInvoicePageSheetNormalizeCss(html: string, paperSize?: string): string {
+  if (!html) return html
+  const thermal = paperSize === '2inch' || paperSize === '3inch' || paperSize === '4inch'
+  if (thermal) return html
+  const css = invoicePageSheetNormalizeCss(paperSize)
+  const tag = `<style ${INVOICE_SHEET_NORMALIZE_STYLE_ID}>${css}</style>`
+  if (html.includes(INVOICE_SHEET_NORMALIZE_STYLE_ID)) return html
+  if (html.includes('</head>')) return html.replace('</head>', `${tag}</head>`)
+  return `${tag}${html}`
+}
+
 /** Rules outside @media so html2canvas / off-screen PDF capture paints text (screen-only CSS is skipped). */
 export function invoiceDocumentCaptureCss(paperSize?: string): string {
   const thermal = paperSize === '2inch' || paperSize === '3inch' || paperSize === '4inch'
   if (thermal) return INVOICE_DOCUMENT_TEXT_RENDER_CSS
   const w = A4_SHEET_WIDTH_PX
   return `
-html,body{margin:0!important;padding:0!important;background:#fff!important;width:${w}px!important;max-width:${w}px!important;box-sizing:border-box!important;text-align:left!important}
-.page{margin:0 auto!important;width:${w}px!important;max-width:${w}px!important;box-sizing:border-box!important;background:#fff!important;transform:none!important;text-align:left!important}
+html,body{margin:0!important;padding:0!important;background:#fff!important;width:${w}px!important;max-width:${w}px!important;box-sizing:border-box!important;text-align:left!important;overflow-x:visible!important}
+.page{margin:0 auto!important;width:${w}px!important;max-width:${w}px!important;min-width:0!important;overflow:visible!important;box-sizing:border-box!important;background:#fff!important;transform:none!important;text-align:left!important}
 .inv-gst-meta-bar,.inv-gst-meta-bar *{visibility:visible!important;opacity:1!important}
 .inv-gst-meta-bar strong{color:#111827!important;font-weight:700!important;-webkit-text-fill-color:#111827!important}
 .inv-gst-meta-bar span{color:#4b5563!important}
+${invoicePageSheetNormalizeCss(paperSize)}
 ${INVOICE_DOCUMENT_TEXT_RENDER_CSS}
 `
 }
+
+/** Signature & payment QR — must not be squashed by generic export `img { height: auto }` rules. */
+export const INVOICE_DOC_FOOTER_IMG_CSS = `
+.inv-doc-signature-wrap{
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  overflow:visible!important;
+  background:#fff!important;
+}
+img.inv-doc-signature{
+  display:block!important;
+  margin-left:auto!important;
+  margin-right:auto!important;
+  max-width:220px!important;
+  max-height:88px!important;
+  width:auto!important;
+  height:auto!important;
+  object-fit:contain!important;
+  overflow:visible!important;
+  background:#fff!important;
+}
+.inv-doc-qr-wrap{
+  flex-shrink:0!important;
+  overflow:visible!important;
+  margin-right:12px!important;
+  padding-right:4px!important;
+}
+.inv-doc-qr-pad{
+  display:inline-block!important;
+  padding:8px!important;
+  background:#fff!important;
+  overflow:visible!important;
+  line-height:0!important;
+  box-sizing:content-box!important;
+}
+img.inv-doc-qr{
+  display:block!important;
+  margin:0 auto!important;
+  object-fit:contain!important;
+  object-position:center center!important;
+  flex-shrink:0!important;
+  overflow:visible!important;
+  box-sizing:content-box!important;
+  border:0!important;
+  min-width:0!important;
+  min-height:0!important;
+  image-rendering:pixelated!important;
+  image-rendering:crisp-edges!important;
+}
+`
 
 export const INVOICE_LOGO_IMG_CSS = `
 .inv-logo-shape,.inv-logo-slot{display:inline-flex;align-items:center;justify-content:center;line-height:0}
@@ -69,9 +159,10 @@ function previewFitStyles(paperSize?: string): string {
   const w = A4_SHEET_WIDTH_PX
   return `
 @media screen{
-  html,body{margin:0!important;padding:0!important;background:#fff!important;width:${w}px!important;max-width:${w}px!important;min-width:${w}px!important;overflow-x:hidden!important;text-align:left!important}
-  .page{margin:0!important;max-width:${w}px!important;width:${w}px!important;min-width:0!important;box-sizing:border-box!important;border-radius:0!important;box-shadow:none!important;text-align:left!important}
+  html,body{margin:0!important;padding:0!important;background:#fff!important;width:${w}px!important;max-width:${w}px!important;min-width:0!important;overflow-x:visible!important;text-align:left!important}
+  .page{margin:0!important;max-width:${w}px!important;width:${w}px!important;min-width:0!important;overflow:visible!important;box-sizing:border-box!important;border-radius:0!important;box-shadow:none!important;text-align:left!important}
 }
+${invoicePageSheetNormalizeCss(paperSize)}
 @media print{
   html,body{width:auto!important;max-width:none!important;min-width:0!important;background:#fff!important}
   .page{width:100%!important;max-width:100%!important;margin:0!important}
@@ -111,6 +202,7 @@ export function injectDocumentExportCss(html: string, paperSize?: string): strin
   if (!html) return html
   const thermal = paperSize === '2inch' || paperSize === '3inch' || paperSize === '4inch'
   if (thermal) return injectPreviewFitCss(html, paperSize)
+  let out = injectInvoicePageSheetNormalizeCss(html, paperSize)
   const w = A4_SHEET_WIDTH_PX
   const css = `
 html,body{
@@ -119,24 +211,27 @@ html,body{
   overflow:visible!important;text-align:left!important;box-sizing:border-box!important;
 }
 .page{
-  margin:0!important;width:${w}px!important;min-width:${w}px!important;max-width:${w}px!important;
-  padding:22px 18px!important;
+  margin:0!important;width:${w}px!important;min-width:0!important;max-width:${w}px!important;
+  padding:22px 24px 28px 18px!important;
   box-sizing:border-box!important;background:#fff!important;transform:none!important;
   overflow:visible!important;text-align:left!important;border-radius:0!important;box-shadow:none!important;
   border:none!important;
 }
+${invoicePageSheetNormalizeCss(paperSize)}
+.inv-doc-legal-footer{display:block!important;overflow:visible!important}
 .inv-header-row{width:100%!important;max-width:100%!important;box-sizing:border-box!important}
 .inv-vendor-header-meta{flex:1!important;min-width:0!important;max-width:100%!important}
 .page table{width:100%!important;max-width:100%!important;table-layout:fixed!important;border-collapse:collapse}
 .page th,.page td{word-break:break-word!important;overflow-wrap:break-word!important;white-space:normal!important}
 .page td.num,.page th.num{white-space:normal!important}
-.page *{max-width:100%;box-sizing:border-box}
-img:not(.inv-logo-img){max-width:100%;height:auto}
+.page *:not(.inv-doc-signature-wrap):not(.inv-doc-qr-wrap):not(.inv-doc-qr-pad){max-width:100%;box-sizing:border-box}
+.inv-doc-signature-wrap,.inv-doc-qr-wrap,.inv-doc-qr-pad{max-width:none!important;box-sizing:content-box!important}
+img:not(.inv-logo-img):not(.inv-doc-signature):not(.inv-doc-qr){max-width:100%;height:auto}
 ${invoiceDocumentCaptureCss(paperSize)}
 ${INVOICE_LOGO_IMG_CSS}
+${INVOICE_DOC_FOOTER_IMG_CSS}
 `
   const tag = `<style data-kiterp-export-fit>${css}</style>`
-  let out = html
   if (out.includes('data-kiterp-export-fit')) {
     out = out.replace(/<style data-kiterp-export-fit>[\s\S]*?<\/style>/, tag)
   } else if (out.includes('</head>')) {
@@ -154,7 +249,7 @@ export function wrapHtmlForScreenPreview(html: string, paperSize?: string): stri
 
 function injectPreviewFitCssInner(html: string, paperSize?: string | undefined, fullWindow: boolean): string {
   if (!html) return html
-  let out = html
+  let out = injectInvoicePageSheetNormalizeCss(html, paperSize)
   const css = fullWindow ? previewFitStylesFullWindow(paperSize) : previewFitStyles(paperSize)
   const tag = `<style data-kiterp-preview-fit>${css}${invoiceDocumentCaptureCss(paperSize)}${INVOICE_LOGO_IMG_CSS}</style>`
   if (out.includes('data-kiterp-preview-fit')) {

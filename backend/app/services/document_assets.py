@@ -58,13 +58,37 @@ def _own_storage_prefixes() -> list:
     return prefixes
 
 
+def _storage_path(url: str) -> str:
+    """Path portion of a stored file URL (handles absolute app/CDN URLs)."""
+    if not url:
+        return ""
+    s = url.strip()
+    if "://" in s:
+        from urllib.parse import urlparse
+
+        return urlparse(s).path or ""
+    return s if s.startswith("/") else f"/{s}"
+
+
 def _storage_tail(url) -> Optional[str]:
     """The ``<folder>/<file>`` part of a URL that points into our own storage, else None."""
     if not isinstance(url, str) or not url or len(url) > _MAX_URL_LEN:
         return None
+    path = _storage_path(url)
+    if path.startswith("/uploads/"):
+        rel = path[len("/uploads/") :].lstrip("/")
+        if rel and ".." not in rel.split("/"):
+            return rel
     for prefix in _own_storage_prefixes():
-        if url.startswith(prefix):
-            return url[len(prefix):]
+        if prefix.startswith("http"):
+            if url.startswith(prefix):
+                tail = url[len(prefix) :].lstrip("/")
+                if tail and ".." not in tail.split("/"):
+                    return tail
+        elif url.startswith(prefix):
+            tail = url[len(prefix) :].lstrip("/")
+            if tail and ".." not in tail.split("/"):
+                return tail
     return None
 
 

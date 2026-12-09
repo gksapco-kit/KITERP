@@ -5,6 +5,7 @@ import {
   refreshStoredFirstPage,
   countOfferPages,
   injectDocumentExportCss,
+  injectInvoicePageSheetNormalizeCss,
   injectPreviewFitCss,
 } from '@/lib/documentPreview'
 import { escapeDocData } from '@/lib/htmlSafety'
@@ -722,10 +723,13 @@ import {
   resolveMediaUrl,
   browserDisplayUrl,
   fetchAsDataUrl,
+  normalizeStorageImageUrl,
   openPrintWindow,
   downloadAsPdf,
+  generatePdfBlob,
   loadHtml2Pdf,
   preloadPdfEngine,
+  triggerBlobDownload,
 } from './printUtils'
 
 // ── POS-specific invoice settings ────────────────────────────────────────────
@@ -2125,9 +2129,15 @@ function bankBlock(settings: InvoiceSettings, variant: 'plain' | 'card' = 'plain
 function qrBlock(settings: InvoiceSettings, size = 80): string {
   if (!settings.show_qr_code || !settings.qr_code_url) return ''
   const label = settings.qr_code_label || ''
-  return `<div style="text-align:center;flex-shrink:0">
-    <img src="${settings.qr_code_url}" style="width:${size}px;height:${size}px;object-fit:contain;display:block;margin:0 auto${label ? ' 4px' : ' 0'}" />
-    ${label ? `<div style="font-size:9px;color:#6b7280;margin-top:2px">${label}</div>` : ''}
+  const quiet = size >= 72 ? 8 : 6
+  const inner = Math.max(40, size - quiet * 2)
+  const outer = inner + quiet * 2
+  const inset = size >= 72 ? 14 : 10
+  return `<div class="inv-doc-qr-wrap" style="text-align:center;flex-shrink:0;overflow:visible;margin-right:${inset}px;padding-right:4px;box-sizing:border-box">
+    <div class="inv-doc-qr-pad" style="display:inline-block;padding:${quiet}px;background:#fff;box-sizing:content-box;line-height:0;overflow:visible">
+      <img class="inv-doc-qr" data-qr-inner="${inner}" data-qr-quiet="${quiet}" src="${settings.qr_code_url}" alt="" style="width:${inner}px;height:${inner}px;max-width:${inner}px;max-height:${inner}px;object-fit:contain;display:block;margin:0;border:0;vertical-align:top" />
+    </div>
+    ${label ? `<div style="font-size:9px;color:#6b7280;margin-top:4px;max-width:${outer}px;margin-left:auto;margin-right:auto">${label}</div>` : ''}
   </div>`
 }
 
@@ -2144,9 +2154,11 @@ function qrBlockFooter(settings: InvoiceSettings): string {
 function signatureBlock(settings: InvoiceSettings, vendorName: string): string {
   if (!settings.show_signature) return ''
   const displayName = settings.signatory_name || vendorName
-  return `<div style="text-align:center;min-width:160px">
+  return `<div style="text-align:center;min-width:160px;overflow:visible;padding-top:4px">
     ${settings.signature_url
-      ? `<img src="${settings.signature_url}" style="height:64px;max-width:180px;object-fit:contain;display:block;margin:0 auto 6px" />`
+      ? `<div class="inv-doc-signature-wrap" style="display:flex;align-items:center;justify-content:center;min-height:88px;width:220px;max-width:100%;margin:0 auto 6px;overflow:visible;background:#fff">
+    <img class="inv-doc-signature" src="${settings.signature_url}" alt="" style="max-height:88px;max-width:220px;width:auto;height:auto;object-fit:contain;display:block;background:#fff" />
+    </div>`
       : `<div style="height:64px;border-bottom:1.5px solid #374151;width:180px;margin:0 auto 6px"></div>`}
     <div style="font-size:10px;color:#6b7280;${settings.signatory_heading_uppercase ? 'text-transform:uppercase;letter-spacing:.04em;' : ''}">Authorised Signatory for</div>
     <div style="font-size:11px;font-weight:600;margin-top:2px">${displayName}</div>
@@ -2266,7 +2278,7 @@ function commonFooter(inv: InvData, settings: InvoiceSettings, footerLogo?: Foot
     ? `<div style="margin-top:12px;width:100%;font-size:10px;color:#9ca3af;white-space:pre-wrap;line-height:1.5">${terms}</div>`
     : ''
   const signatureBelow = sigHtml
-    ? `<div style="display:flex;justify-content:flex-end;margin-top:${hasTerms ? '16px' : '12px'}">${sigHtml}</div>`
+    ? `<div style="display:flex;justify-content:flex-end;margin-top:${hasTerms ? '16px' : '12px'};padding-right:12px;box-sizing:border-box">${sigHtml}</div>`
     : ''
 
   const topFooterRow = footerLogo?.position === 'left'
@@ -2301,7 +2313,7 @@ function commonFooter(inv: InvData, settings: InvoiceSettings, footerLogo?: Foot
     </div>`
 
   const legalHtml = (settings.show_legal_note ?? true) ? `
-    <div style="margin-top:${compact ? '8px' : '16px'};padding-top:${compact ? '6px' : '10px'};border-top:1px solid #f3f4f6;text-align:center;font-size:10px;color:#9ca3af">
+    <div class="inv-doc-legal-footer" style="margin-top:${compact ? '8px' : '16px'};padding-top:${compact ? '6px' : '10px'};padding-bottom:4px;border-top:1px solid #f3f4f6;text-align:center;font-size:10px;color:#9ca3af;line-height:1.45">
       Computer generated invoice. No signature required. | This is a valid tax invoice.
     </div>` : ''
 
@@ -2724,8 +2736,11 @@ function documentPageShellCss(paperSize: PaperSize): string {
   const screenW = narrow ? maxW : '794px'
   return `
   @media screen{
-    html,body{margin:0;padding:0;background:#fff;width:auto;max-width:100%;text-align:left}
-    .page{width:${screenW};max-width:${screenW};margin:0 auto;border-radius:0;box-shadow:none;background:#fff;box-sizing:border-box;text-align:left}
+    html,body{margin:0;padding:0;background:#fff;width:auto;max-width:100%;overflow-x:visible;text-align:left}
+    .page{width:${screenW};max-width:${screenW};min-width:0;margin:0 auto;overflow:visible;border-radius:0;box-shadow:none;background:#fff;box-sizing:border-box;text-align:left}
+  }
+  @media print{
+    .page{width:100%;max-width:100%;min-width:0;margin:0;overflow:visible}
   }
   .inv-vendor-identity:not(.inv-vendor-header-meta){text-align:left;align-items:flex-start}
   .inv-vendor-header-meta{text-align:center;align-items:center}
@@ -2736,7 +2751,8 @@ function documentPageShellCss(paperSize: PaperSize): string {
 
 function injectPageCss(html: string, paperSize: PaperSize, settings: InvoiceSettings): string {
   const css = documentPageShellCss(paperSize) + pageCss(paperSize) + layoutCss(settings)
-  return html.replace('</style>', `  ${css}\n</style>`)
+  const withShell = html.replace('</style>', `  ${css}\n</style>`)
+  return injectInvoicePageSheetNormalizeCss(withShell, paperSize)
 }
 
 // ─── Template: Thermal (narrow receipt) ──────────────────────────────────────
@@ -2894,22 +2910,19 @@ function thermalTemplate(inv: InvData, settings: InvoiceSettings, backendApiBase
   ${settings.show_signature ? `
   <div class="sep"></div>
   ${settings.signature_url
-    ? `<div class="c"><img src="${settings.signature_url}" style="height:48px;max-width:80%;object-fit:contain;display:block;margin:4px auto"/></div>`
+    ? `<div class="c inv-doc-signature-wrap"><img class="inv-doc-signature" src="${settings.signature_url}" alt="" style="max-height:48px;max-width:100%;width:auto;height:auto;object-fit:contain;display:block;margin:4px auto;background:#fff"/></div>`
     : `<div style="height:30px;border-bottom:1px solid #000;margin:0 20px 4px"></div>`}
   <div class="c" style="margin-top:2px">${signatureLabel}</div>
   <div class="c b">${settings.signatory_name || (inv.vendor_name || '')}</div>
   ` : ''}
 
-  ${(settings.show_qr_code && settings.qr_code_url) ? `
+  ${qrBlockFooter(settings) || qrBlockHeader(settings) ? `
   <div class="sep"></div>
-  <div class="c">
-    <img src="${settings.qr_code_url}" style="width:72px;height:72px;object-fit:contain;display:block;margin:0 auto"/>
-    ${settings.qr_code_label ? `<div style="font-size:${fs};color:#6b7280;margin-top:3px">${settings.qr_code_label}</div>` : ''}
-  </div>
+  <div class="c">${qrBlockFooter(settings) || qrBlockHeader(settings)}</div>
   ` : ''}
 
   <div class="sep"></div>
-  <div class="c" style="font-size:${fs}">${(settings.show_legal_note ?? true) ? footerText : ''}</div>
+  <div class="c inv-doc-legal-footer" style="font-size:${fs}">${(settings.show_legal_note ?? true) ? footerText : ''}</div>
 </div></body></html>`
 }
 
@@ -2998,7 +3011,7 @@ function colorblockTemplate(inv: InvData, settings: InvoiceSettings, backendApiB
   *{margin:0;padding:0;box-sizing:border-box}
   body{font-family:'Arial',sans-serif;font-size:12px;color:#1f2937;background:#f3f4f6}
   /* Keep a usable content width so the line-items table never collapses letter-by-letter. */
-  .page{max-width:800px;min-width:720px;margin:20px auto;background:#fff;display:flex;min-height:1000px}
+  .page{max-width:800px;min-width:0;margin:20px auto;background:#fff;display:flex;min-height:1000px}
   .sidebar{width:168px;background:${color};flex-shrink:0;padding:24px 14px;display:flex;flex-direction:column;gap:18px}
   .main{flex:1;min-width:0;padding:24px 20px;display:flex;flex-direction:column;gap:18px}
   table{width:100%;border-collapse:collapse;table-layout:auto}
@@ -3034,10 +3047,9 @@ function colorblockTemplate(inv: InvData, settings: InvoiceSettings, backendApiB
       </div>
     </div>
     ${(settings.show_booking_number ?? true) && inv.booking_number ? `<div style="font-size:9px;color:rgba(255,255,255,.5)">Ref: ${inv.booking_number}</div>` : ''}
-    ${(settings.show_qr_code && settings.qr_code_url) ? `
+    ${qrBlockHeader(settings) ? `
     <div style="border-top:1px solid rgba(255,255,255,.2);padding-top:14px;text-align:center">
-      <img src="${settings.qr_code_url}" style="width:80px;height:80px;object-fit:contain;display:block;margin:0 auto;background:rgba(255,255,255,.9);border-radius:6px;padding:4px"/>
-      ${settings.qr_code_label ? `<div style="font-size:9px;color:rgba(255,255,255,.6);margin-top:4px">${settings.qr_code_label}</div>` : ''}
+      ${qrBlockHeader(settings)}
     </div>` : ''}
   </div>
 
@@ -3054,7 +3066,7 @@ ${sec('meta', settings.show_customer_address !== false ? `
 
 ${sec('items', `
     <div style="overflow-x:auto">
-      <table style="width:100%;border-collapse:collapse;table-layout:auto;min-width:480px">
+      <table style="width:100%;border-collapse:collapse;table-layout:fixed;min-width:0">
         <thead>
           <tr style="border-bottom:2px solid ${color}">
             ${invoiceTableHeadCells(settings, `padding:7px 5px;font-size:10px;color:${color};font-weight:600;white-space:nowrap`, { discLabel: 'DISC.', numAlign: 'left' })}
@@ -3169,8 +3181,8 @@ function boldTemplate(inv: InvData, settings: InvoiceSettings, backendApiBase: s
 ${sec('header', `
   <!-- Hero strip -->
   <div style="background:${color};padding:0;color:#fff">
-    <div style="display:flex;justify-content:space-between;align-items:stretch">
-      <div style="padding:24px 28px;display:flex;align-items:center;gap:14px">
+    <div style="display:flex;justify-content:space-between;align-items:stretch;flex-wrap:wrap;width:100%;box-sizing:border-box">
+      <div style="padding:24px 28px;display:flex;align-items:center;gap:14px;flex:1 1 280px;min-width:0">
         ${logoImg(logoUrl, 'height:52px;max-width:110px;background:rgba(255,255,255,.2);padding:4px', settings)}
         <div>
           <div style="font-size:18px;font-weight:900;color:#fff;letter-spacing:-0.5px">${inv.vendor_name || ''}</div>
@@ -3179,7 +3191,7 @@ ${sec('header', `
           <div class="inv-url-slot"></div>
         </div>
       </div>
-      <div style="background:rgba(0,0,0,.18);padding:24px 28px;display:flex;flex-direction:column;justify-content:center;align-items:flex-end;min-width:200px">
+      <div style="background:rgba(0,0,0,.18);padding:24px 28px;display:flex;flex-direction:column;justify-content:center;align-items:flex-end;flex:1 1 160px;min-width:0">
         ${qrBlockHeader(settings)}
         <div style="font-size:9px;color:rgba(255,255,255,.55);text-transform:uppercase;letter-spacing:.15em">Invoice No.</div>
         <div style="font-size:16px;font-weight:800;font-family:monospace;color:#fff;margin-top:2px">${inv.invoice_number}</div>
@@ -3691,14 +3703,14 @@ function bannerTemplate(inv: InvData, settings: InvoiceSettings, backendApiBase:
 <body><div class="page">
 ${sec('header', `
   <div style="background:linear-gradient(90deg,${color} 0%,${color}dd 100%);padding:20px 28px;color:#fff">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:16px">
-      <div style="min-width:110px">${logoBox}</div>
-      <div style="flex:1;text-align:center">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;width:100%;box-sizing:border-box">
+      <div style="min-width:0;flex:1 1 100px;max-width:32%">${logoBox}</div>
+      <div style="flex:1 1 140px;min-width:0;text-align:center">
         <div style="font-size:22px;font-weight:900;letter-spacing:1px">INVOICE</div>
-        <div style="font-size:13px;opacity:.85;margin-top:4px">${inv.vendor_name || ''}</div>
-        ${settings.show_gstin && inv.vendor_gstin ? `<div style="font-size:9px;opacity:.7;margin-top:2px">GSTIN: ${inv.vendor_gstin}</div>` : ''}
+        <div style="font-size:13px;opacity:.85;margin-top:4px;word-break:break-word">${inv.vendor_name || ''}</div>
+        ${settings.show_gstin && inv.vendor_gstin ? `<div style="font-size:9px;opacity:.7;margin-top:2px;word-break:break-all">GSTIN: ${inv.vendor_gstin}</div>` : ''}
       </div>
-      <div style="min-width:110px;display:flex;justify-content:flex-end;text-align:right;font-size:10px;opacity:.9">
+      <div style="min-width:0;flex:1 1 100px;max-width:32%;display:flex;justify-content:flex-end;text-align:right;font-size:10px;opacity:.9">
         <div>
           <div style="font-weight:700;letter-spacing:.05em">TAX INVOICE</div>
           <div style="font-family:monospace;margin-top:4px;opacity:.85">${inv.invoice_number}</div>
@@ -3836,8 +3848,6 @@ function taxcomplianceTemplate(inv: InvData, settings: InvoiceSettings, backendA
   const billAddr = vendorAddr(inv.billing_address as Record<string, string>)
   const logoUrl = resolveLogoUrl(settings, inv, backendApiBase)
   const itemLabel = settings.items_section_label || 'SERVICES'
-  const notes = (inv.notes as string) || settings.default_notes || ''
-  const sigHtml = signatureBlock(settings, String(inv.vendor_name || ''))
   const bankHtml = bankBlock(settings, 'card')
   const totalsHtml = totalsTable(inv, settings, 300, 'font-size:11px')
   const footerGrid = bankHtml
@@ -3878,12 +3888,8 @@ ${sec('items', invoiceItemsSection(items, settings, tableColor, true, {
 }))}
 ${sec('totals', `
   ${footerGrid}
-  ${settings.show_notes && notes ? `<div style="margin-top:14px;font-size:11px;color:#6b7280;padding:10px 12px;background:#f8fafc;border-radius:6px;border:1px solid #e5e7eb"><span style="font-weight:600;color:#374151">Notes:</span> ${notes}</div>` : ''}
-  ${settings.show_terms && (inv.terms_and_conditions || settings.default_terms) ? `<div style="margin-top:14px;font-size:10px;color:#6b7280;line-height:1.55;white-space:pre-wrap;padding:10px 12px;border:1px solid #e5e7eb;border-radius:6px"><span style="font-weight:600;color:#374151;display:block;margin-bottom:4px">Terms &amp; Conditions</span>${String((inv.terms_and_conditions as string) || settings.default_terms || '')}</div>` : ''}
-  ${qrBlockFooter(settings)}
-  ${sigHtml ? `<div style="display:flex;justify-content:flex-end;margin-top:28px;padding-top:8px">${sigHtml}</div>` : ''}
 `)}
-${sec('legal', (settings.show_legal_note ?? true) ? `<div style="margin-top:16px;text-align:center;font-size:9px;color:#9ca3af">Computer generated invoice. This is a valid tax invoice.</div>` : '')}
+  ${commonFooter(inv, settings)}
 </div></body></html>`
 }
 
@@ -4276,6 +4282,15 @@ export async function buildInvoiceDocumentHtml(
   s = applyInvoiceDisplayFlagsFromData(settings, docInv)
   const rawLogo = resolveInvoiceTemplateLogoPath(s, inv.vendor_logo_url as string, inv)
   const rawSig = s.signature_url || ''
+  const einvoiceQr = typeof docInv.einvoice_qr_image === 'string' ? docInv.einvoice_qr_image.trim() : ''
+  if (einvoiceQr.startsWith('data:image/') || docInv.einvoice_irn) {
+    s = {
+      ...s,
+      show_qr_code: true,
+      qr_code_label: einvoiceQr ? 'e-Invoice QR' : (s.qr_code_label || 'e-Invoice QR'),
+      ...(einvoiceQr.startsWith('data:image/') ? { qr_code_url: einvoiceQr } : {}),
+    }
+  }
   const rawQr = (s.qr_code_url || '').trim()
   const needItemImages = s.show_product_images || s.template === 'visual'
   let items = (inv.items as InvData[]) || []
@@ -4292,10 +4307,17 @@ export async function buildInvoiceDocumentHtml(
     items = await enrichInvoiceLineItemImages(items, opts.loadProduct, catalog)
   }
 
-  const embedImage = (rawPath: string): Promise<string> => {
+  const embedImage = async (rawPath: string): Promise<string> => {
     const raw = rawPath.trim()
-    if (!raw || raw.startsWith('data:')) return Promise.resolve(raw)
-    return fetchAsDataUrl(raw).catch(() => '')
+    if (!raw || raw.startsWith('data:')) return raw
+    const first = await fetchAsDataUrl(raw).catch(() => '')
+    if (first.startsWith('data:image/')) return first
+    const norm = normalizeStorageImageUrl(raw)
+    if (norm && norm !== raw) {
+      const second = await fetchAsDataUrl(norm).catch(() => '')
+      if (second.startsWith('data:image/')) return second
+    }
+    return first
   }
 
   const [logoDataUrl, sigDataUrl, qrDataUrl, ...itemDataUrls] = await Promise.all([
@@ -4322,12 +4344,13 @@ export async function buildInvoiceDocumentHtml(
 
   const logoSrc = s.show_logo !== false && rawLogo ? documentImageSrc(rawLogo, logoDataUrl) : ''
   const sigSrc = s.show_signature && rawSig ? documentImageSrc(rawSig, sigDataUrl) : ''
+  const qrSrc = rawQr ? documentImageSrc(rawQr, qrDataUrl) : ''
 
   const enriched: InvoiceSettings = {
     ...s,
     logo_url: logoSrc || s.logo_url,
     signature_url: sigSrc || s.signature_url,
-    qr_code_url: qrDataUrl || s.qr_code_url,
+    qr_code_url: qrSrc || s.qr_code_url,
   }
 
   const docInvReady: InvData = {
@@ -4368,9 +4391,77 @@ export async function printInvoice(
   openPrintWindow(html)
 }
 
+function enrichedHtmlHasPayQr(html: string): boolean {
+  return html.includes('inv-doc-qr') || html.includes('Scan to Pay') || html.includes('e-Invoice QR')
+}
+
+function enrichedHtmlHasSignature(html: string): boolean {
+  return html.includes('inv-doc-signature')
+}
+
+function enrichedHtmlHasVendorLogo(html: string): boolean {
+  return /class="[^"]*inv-logo-img/i.test(html)
+}
+
+function imgClassHasMissingDataEmbed(html: string, className: string): boolean {
+  if (!html.includes(className)) return false
+  const re = new RegExp(`<img\\b[^>]*class="[^"]*${className}[^"]*"[^>]*>`, 'gi')
+  let m: RegExpExecArray | null
+  while ((m = re.exec(html)) !== null) {
+    if (!/\bsrc="data:image\//i.test(m[0])) return true
+  }
+  return false
+}
+
+/** Preview HTML shows pay QR / signature but images are not inlined yet (PDF would miss them). */
+export function documentHtmlNeedsMediaEmbed(html: string): boolean {
+  if (!html) return false
+  return !invoiceExportHtmlHasEmbeddedMedia(html)
+    && (
+      enrichedHtmlHasPayQr(html)
+      || enrichedHtmlHasSignature(html)
+      || enrichedHtmlHasVendorLogo(html)
+    )
+}
+
+/** True when footer signature/QR/logo `<img>` tags use inlined data URLs (required for PDF export). */
+export function invoiceExportHtmlHasEmbeddedMedia(html: string): boolean {
+  if (imgClassHasMissingDataEmbed(html, 'inv-doc-signature')) return false
+  if (imgClassHasMissingDataEmbed(html, 'inv-doc-qr')) return false
+  if (imgClassHasMissingDataEmbed(html, 'inv-logo-img')) return false
+  return true
+}
+
 export type DownloadInvoiceOpts = BuildInvoiceDocumentOpts & {
-  /** Skip HTML rebuild when preview already embedded images (much faster download). */
-  prebuiltHtml?: string
+  /** Reuse document HTML from preview (skips slow rebuild on download). */
+  prebuiltRawHtml?: string
+}
+
+function invoicePdfExportOpts(settings: InvoiceSettings, exportHtml: string) {
+  const imageQuality = settings.pdf_image_quality ?? 0.98
+  const usePng = enrichedHtmlHasPayQr(exportHtml) || enrichedHtmlHasSignature(exportHtml)
+  return {
+    margin: 0,
+    orientation: settings.pdf_orientation ?? 'portrait' as const,
+    imageQuality,
+    canvasScale: 2,
+    imageType: (usePng ? 'png' : 'jpeg') as 'png' | 'jpeg',
+  }
+}
+
+export function invoicePdfFilename(inv: InvData): string {
+  return `${String(inv.invoice_number || 'invoice').replace(/\//g, '-')}.pdf`
+}
+
+/** Build a PDF blob matching the template preview (for background warm-up). */
+export async function generateInvoicePdfBlobFromDocumentHtml(
+  rawHtml: string,
+  settings: Partial<InvoiceSettings>,
+): Promise<Blob | null> {
+  const s = { ...DEFAULT_INVOICE_SETTINGS, ...settings }
+  const exportHtml = invoiceDocumentHtmlForExport(rawHtml, s.paper_size)
+  const html2pdf = await loadHtml2Pdf()
+  return generatePdfBlob(exportHtml, { ...invoicePdfExportOpts(s, exportHtml), html2pdf })
 }
 
 /** PDF download — same HTML layout as preview / print (html2pdf). */
@@ -4381,22 +4472,34 @@ export async function downloadInvoiceWithTemplate(
   opts: DownloadInvoiceOpts = {},
 ): Promise<void> {
   const s = { ...DEFAULT_INVOICE_SETTINGS, ...settings }
-  const prebuilt = opts.prebuiltHtml?.trim()
-  const htmlPromise = prebuilt
-    ? Promise.resolve(prebuilt)
-    : buildInvoiceDocumentHtml(inv, s, _backendApiBase, opts)
-  const [rawHtml, html2pdf] = await Promise.all([htmlPromise, loadHtml2Pdf()])
+  const prebuilt = opts.prebuiltRawHtml?.trim()
+  const canUsePrebuilt = Boolean(
+    prebuilt && !documentHtmlNeedsMediaEmbed(prebuilt),
+  )
+  const buildOpts = canUsePrebuilt
+    ? opts
+    : { ...opts, prebuiltRawHtml: undefined }
+  let rawHtml = canUsePrebuilt && prebuilt
+    ? prebuilt
+    : await buildInvoiceDocumentHtml(inv, s, _backendApiBase, buildOpts)
+  if (documentHtmlNeedsMediaEmbed(rawHtml)) {
+    rawHtml = await buildInvoiceDocumentHtml(inv, s, _backendApiBase, { ...buildOpts, prebuiltRawHtml: undefined })
+  }
+  const html2pdf = await loadHtml2Pdf()
   const html = invoiceDocumentHtmlForExport(rawHtml, s.paper_size)
-  const filename = `${String(inv.invoice_number || 'invoice').replace(/\//g, '-')}.pdf`
-  const imageQuality = s.pdf_image_quality ?? 0.98
-  await downloadAsPdf(html, filename, {
-    margin: 0,
-    orientation: s.pdf_orientation ?? 'portrait',
-    imageQuality,
-    canvasScale: 2,
-    imageType: 'jpeg',
-    html2pdf,
-  })
+  const filename = invoicePdfFilename(inv)
+  await downloadAsPdf(html, filename, { ...invoicePdfExportOpts(s, html), html2pdf })
+}
+
+/** Instant download when a warmed PDF blob matches the current preview HTML. */
+export function downloadInvoicePdfBlobIfReady(
+  previewRawHtml: string,
+  cache: { sourceHtml: string; blob: Blob; filename: string } | null,
+): boolean {
+  if (!cache?.blob?.size || cache.sourceHtml !== previewRawHtml) return false
+  if (!invoiceExportHtmlHasEmbeddedMedia(previewRawHtml)) return false
+  triggerBlobDownload(cache.blob, cache.filename)
+  return true
 }
 
 export { preloadPdfEngine }
