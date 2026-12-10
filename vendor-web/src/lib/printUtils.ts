@@ -142,13 +142,12 @@ function guardFooterTailAgainstPdfPageSlice(page: HTMLElement): void {
 async function settlePdfExportLayout(container: HTMLElement): Promise<void> {
   const doc = container.ownerDocument
   if (doc) bakeFooterImagesForCanvas(doc)
-  guardFooterTailAgainstPdfPageSlice(container)
   syncPdfExportFrameHeight(container)
   void container.offsetHeight
   await new Promise<void>(resolve => {
     requestAnimationFrame(() => {
       guardFooterTailAgainstPdfPageSlice(container)
-      bakeFooterImagesForCanvas(doc)
+      if (doc) bakeFooterImagesForCanvas(doc)
       syncPdfExportFrameHeight(container)
       void container.offsetHeight
       resolve()

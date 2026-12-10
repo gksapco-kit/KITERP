@@ -4268,6 +4268,11 @@ export type BuildInvoiceDocumentOpts = {
   /** Template editor: editable preview wrapper + optional unsaved page HTML. */
   mergeEditable?: boolean
   templatePagesHtmlOverride?: string
+  /**
+   * When false, skip auth embed fetches — preview paints faster with `/uploads` URLs.
+   * Use true (default) for print/PDF download.
+   */
+  embedMedia?: boolean
 }
 
 export async function buildInvoiceDocumentHtml(
@@ -4276,7 +4281,8 @@ export async function buildInvoiceDocumentHtml(
   backendApiBase = '',
   opts: BuildInvoiceDocumentOpts = {},
 ): Promise<string> {
-  let docInv = opts.loadCustomer
+  const embedMedia = opts.embedMedia !== false
+  let docInv = opts.loadCustomer && embedMedia
     ? await enrichInvoiceFromCustomerMaster(inv, opts.loadCustomer)
     : enrichInvoiceForDocumentRender({ ...inv })
   let s: InvoiceSettings = applyInvoiceDisplayFlagsFromData(settings, docInv)
@@ -4296,7 +4302,7 @@ export async function buildInvoiceDocumentHtml(
   const rawQr = (s.qr_code_url || '').trim()
   const needItemImages = s.show_product_images || s.template === 'visual'
   let items = (inv.items as InvData[]) || []
-  if (needItemImages) {
+  if (needItemImages && embedMedia) {
     const needCatalog = items.some(it => {
       if (String(it.image_url || it.image || '').trim()) return false
       const pid = String(it.product_id || '').trim()
@@ -4322,18 +4328,24 @@ export async function buildInvoiceDocumentHtml(
     return first
   }
 
-  const [logoDataUrl, sigDataUrl, qrDataUrl, ...itemDataUrls] = await Promise.all([
-    s.show_logo !== false && rawLogo ? embedImage(rawLogo) : Promise.resolve(''),
-    s.show_signature && rawSig ? embedImage(rawSig) : Promise.resolve(''),
-    s.show_qr_code && rawQr ? embedImage(rawQr) : Promise.resolve(''),
-    ...items.map(it => {
-      const raw = String(it.image_url || it.image || '').trim()
-      if (!needItemImages || !raw) return Promise.resolve('')
-      if (raw.startsWith('data:')) return Promise.resolve(raw)
-      const fetchUrl = browserDisplayUrl(raw) || resolveMediaUrl(raw)
-      return fetchUrl ? fetchAsDataUrl(fetchUrl).catch(() => '') : Promise.resolve('')
-    }),
-  ])
+  let logoDataUrl = ''
+  let sigDataUrl = ''
+  let qrDataUrl = ''
+  let itemDataUrls: string[] = []
+  if (embedMedia) {
+    ;[logoDataUrl, sigDataUrl, qrDataUrl, ...itemDataUrls] = await Promise.all([
+      s.show_logo !== false && rawLogo ? embedImage(rawLogo) : Promise.resolve(''),
+      s.show_signature && rawSig ? embedImage(rawSig) : Promise.resolve(''),
+      s.show_qr_code && rawQr ? embedImage(rawQr) : Promise.resolve(''),
+      ...items.map(it => {
+        const raw = String(it.image_url || it.image || '').trim()
+        if (!needItemImages || !raw) return Promise.resolve('')
+        if (raw.startsWith('data:')) return Promise.resolve(raw)
+        const fetchUrl = browserDisplayUrl(raw) || resolveMediaUrl(raw)
+        return fetchUrl ? fetchAsDataUrl(fetchUrl).catch(() => '') : Promise.resolve('')
+      }),
+    ])
+  }
 
   const enrichedItems = items.map((it, i) => {
     const raw = String(it.image_url || it.image || '').trim()
@@ -4455,6 +4467,23 @@ export function invoicePdfFilename(inv: InvData): string {
   return `${String(inv.invoice_number || 'invoice').replace(/\//g, '-')}.pdf`
 }
 
+/** Background warm-up entry when preview HTML is embed-ready (instant download). */
+export async function buildInvoicePdfWarmCache(
+  rawHtml: string,
+  inv: InvData,
+  settings: Partial<InvoiceSettings>,
+): Promise<{ sourceHtml: string; blob: Blob; filename: string } | null> {
+  const trimmed = rawHtml?.trim()
+  if (!trimmed || !invoiceExportHtmlHasEmbeddedMedia(trimmed)) return null
+  const blob = await generateInvoicePdfBlobFromDocumentHtml(trimmed, settings)
+  if (!blob?.size) return null
+  return {
+    sourceHtml: trimmed,
+    blob,
+    filename: invoicePdfFilename(inv),
+  }
+}
+
 /** Build a PDF blob matching the template preview (for background warm-up). */
 export async function generateInvoicePdfBlobFromDocumentHtml(
   rawHtml: string,
@@ -4481,13 +4510,18 @@ export async function downloadInvoiceWithTemplate(
   const buildOpts = canUsePrebuilt
     ? opts
     : { ...opts, prebuiltRawHtml: undefined }
-  let rawHtml = canUsePrebuilt && prebuilt
-    ? prebuilt
-    : await buildInvoiceDocumentHtml(inv, s, _backendApiBase, buildOpts)
-  if (documentHtmlNeedsMediaEmbed(rawHtml)) {
-    rawHtml = await buildInvoiceDocumentHtml(inv, s, _backendApiBase, { ...buildOpts, prebuiltRawHtml: undefined })
-  }
-  const html2pdf = await loadHtml2Pdf()
+  const [rawHtml, html2pdf] = await Promise.all([
+    (async () => {
+      let html = canUsePrebuilt && prebuilt
+        ? prebuilt
+        : await buildInvoiceDocumentHtml(inv, s, _backendApiBase, buildOpts)
+      if (documentHtmlNeedsMediaEmbed(html)) {
+        html = await buildInvoiceDocumentHtml(inv, s, _backendApiBase, { ...buildOpts, prebuiltRawHtml: undefined })
+      }
+      return html
+    })(),
+    loadHtml2Pdf(),
+  ])
   const html = invoiceDocumentHtmlForExport(rawHtml, s.paper_size)
   const filename = invoicePdfFilename(inv)
   await downloadAsPdf(html, filename, { ...invoicePdfExportOpts(s, html), html2pdf })
