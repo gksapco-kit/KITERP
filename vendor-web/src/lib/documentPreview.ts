@@ -130,11 +130,12 @@ img.inv-doc-qr{
   image-rendering:pixelated!important;
   image-rendering:crisp-edges!important;
 }
-.inv-doc-signature-block,.inv-doc-legal-footer{
+.inv-doc-signature-block,.inv-doc-legal-footer,.inv-doc-pdf-footer-tail{
   break-inside:avoid!important;
   page-break-inside:avoid!important;
   -webkit-column-break-inside:avoid!important;
 }
+.inv-doc-pdf-page-spacer{display:block!important;width:100%!important;margin:0!important;padding:0!important;border:0!important;background:transparent!important}
 `
 
 export const INVOICE_LOGO_IMG_CSS = `

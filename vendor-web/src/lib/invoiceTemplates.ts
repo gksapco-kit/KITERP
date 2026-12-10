@@ -2278,7 +2278,7 @@ function commonFooter(inv: InvData, settings: InvoiceSettings, footerLogo?: Foot
     ? `<div style="margin-top:12px;width:100%;font-size:10px;color:#9ca3af;white-space:pre-wrap;line-height:1.5">${terms}</div>`
     : ''
   const signatureBelow = sigHtml
-    ? `<div style="display:flex;justify-content:flex-end;margin-top:${hasTerms ? '16px' : '12px'};padding-right:12px;box-sizing:border-box">${sigHtml}</div>`
+    ? `<div class="inv-doc-pdf-footer-tail" style="display:flex;justify-content:flex-end;margin-top:${hasTerms ? '16px' : '12px'};padding-right:12px;box-sizing:border-box">${sigHtml}</div>`
     : ''
 
   const topFooterRow = footerLogo?.position === 'left'
@@ -2909,7 +2909,7 @@ function thermalTemplate(inv: InvData, settings: InvoiceSettings, backendApiBase
 
   ${settings.show_signature ? `
   <div class="sep"></div>
-  <div class="inv-doc-signature-block">
+  <div class="inv-doc-pdf-footer-tail inv-doc-signature-block">
   ${settings.signature_url
     ? `<div class="c inv-doc-signature-wrap"><img class="inv-doc-signature" src="${settings.signature_url}" alt="" style="max-height:48px;max-width:100%;width:auto;height:auto;object-fit:contain;display:block;margin:4px auto;background:#fff"/></div>`
     : `<div style="height:30px;border-bottom:1px solid #000;margin:0 20px 4px"></div>`}

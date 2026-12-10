@@ -26,7 +26,12 @@ import {
 /** html2pdf raster slice height (A4 @ ~96dpi) — must match export page breaks. */
 const PDF_PAGE_SLICE_PX = A4_SHEET_HEIGHT_PX
 
-const PDF_PAGEBREAK_AVOID_SELECTORS = ['.inv-doc-signature-block', '.inv-doc-legal-footer', '.inv-doc-qr-wrap']
+const PDF_PAGEBREAK_AVOID_SELECTORS = [
+  '.inv-doc-pdf-footer-tail',
+  '.inv-doc-signature-block',
+  '.inv-doc-legal-footer',
+  '.inv-doc-qr-wrap',
+]
 
 const PDF_EXPORT_ROOT_ID = 'kiterp-pdf-export-root'
 const PDF_EXPORT_WRAP_ID = 'kiterp-pdf-export-wrap'
@@ -98,44 +103,91 @@ async function waitForImagesIn(root: HTMLElement): Promise<void> {
   )
 }
 
-/**
- * html2pdf slices one tall canvas at fixed A4 heights — push signature + legal
- * down with margin when they would be cut across a page boundary.
- */
-function guardFooterTailAgainstPdfPageSlice(page: HTMLElement): void {
-  const sig = page.querySelector('.inv-doc-signature-block') as HTMLElement | null
-  const legal = page.querySelector('.inv-doc-legal-footer') as HTMLElement | null
-  if (!sig && !legal) return
+/** One A4 page of content height in CSS px (matches html2pdf slice at scale 1). */
+function pdfPageSliceHeightPx(page: HTMLElement): number {
+  const z = readPageFontZoom(page)
+  return Math.max(320, Math.round(PDF_PAGE_SLICE_PX * z))
+}
 
-  const pageRect = page.getBoundingClientRect()
-  const slice = PDF_PAGE_SLICE_PX
-  const slack = 24
+function footerTailClusterNodes(page: HTMLElement): HTMLElement[] {
+  const tails = [...page.querySelectorAll('.inv-doc-pdf-footer-tail')] as HTMLElement[]
+  const legal = page.querySelector('.inv-doc-legal-footer') as HTMLElement | null
+  const sig = page.querySelector('.inv-doc-signature-block') as HTMLElement | null
+  const nodes = [...tails]
+  if (sig && !tails.some(t => t.contains(sig))) nodes.push(sig)
+  if (legal) nodes.push(legal)
+  return nodes
+}
+
+function clusterBoxWithinPage(nodes: HTMLElement[], page: HTMLElement): { top: number; height: number } | null {
+  if (!nodes.length) return null
+  const pageTop = page.getBoundingClientRect().top
   let top = Infinity
   let bottom = 0
-  let anchor: HTMLElement | null = null
-
-  for (const el of [sig, legal]) {
-    if (!el) continue
+  for (const el of nodes) {
     const r = el.getBoundingClientRect()
-    const t = r.top - pageRect.top
+    const t = r.top - pageTop
     top = Math.min(top, t)
     bottom = Math.max(bottom, t + r.height)
-    if (!anchor) anchor = el
   }
-  if (!anchor || !Number.isFinite(top)) return
+  if (!Number.isFinite(top)) return null
+  return { top: Math.max(0, top), height: Math.max(bottom - top, 0) }
+}
 
-  const clusterH = bottom - top
-  const pageIndex = Math.floor(Math.max(0, top) / slice)
-  const pageEnd = (pageIndex + 1) * slice
-  const spaceLeft = pageEnd - top
+function insertPdfPageSpacerBefore(anchor: HTMLElement, pad: number): void {
+  if (pad <= 0) return
+  const prev = anchor.previousElementSibling as HTMLElement | null
+  if (prev?.classList.contains('inv-doc-pdf-page-spacer')) {
+    const cur = parseFloat(prev.style.height) || 0
+    prev.style.setProperty('height', `${cur + pad}px`, 'important')
+    return
+  }
+  const spacer = anchor.ownerDocument.createElement('div')
+  spacer.className = 'inv-doc-pdf-page-spacer'
+  spacer.setAttribute('aria-hidden', 'true')
+  spacer.style.setProperty('height', `${pad}px`, 'important')
+  spacer.style.setProperty('width', '100%', 'important')
+  spacer.style.setProperty('display', 'block', 'important')
+  anchor.parentElement?.insertBefore(spacer, anchor)
+}
 
-  if (spaceLeft >= clusterH + slack) return
+/**
+ * html2pdf slices one tall canvas at fixed A4 heights — insert vertical spacer so
+ * signature + legal start on the next page instead of being cut in half.
+ */
+function guardFooterTailAgainstPdfPageSlice(page: HTMLElement): void {
+  const nodes = footerTailClusterNodes(page)
+  if (!nodes.length) return
 
-  const pad = Math.max(0, Math.ceil(spaceLeft))
-  const curMargin = parseFloat(getComputedStyle(anchor).marginTop) || 0
-  anchor.style.setProperty('margin-top', `${curMargin + pad}px`, 'important')
-  anchor.style.setProperty('break-inside', 'avoid', 'important')
-  anchor.style.setProperty('page-break-inside', 'avoid', 'important')
+  const slice = pdfPageSliceHeightPx(page)
+  const slack = 36
+  const anchor =
+    (page.querySelector('.inv-doc-pdf-footer-tail') as HTMLElement | null) ||
+    (page.querySelector('.inv-doc-signature-block') as HTMLElement | null) ||
+    (page.querySelector('.inv-doc-legal-footer') as HTMLElement | null)
+  if (!anchor) return
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    void page.offsetHeight
+    const box = clusterBoxWithinPage(nodes, page)
+    if (!box) break
+
+    const pageEnd = (Math.floor(box.top / slice) + 1) * slice
+    const spaceLeft = pageEnd - box.top
+    if (spaceLeft >= box.height + slack) break
+
+    const pad = Math.max(8, Math.ceil(spaceLeft) + 12)
+    insertPdfPageSpacerBefore(anchor, pad)
+  }
+
+  for (const el of nodes) {
+    el.style.setProperty('break-inside', 'avoid', 'important')
+    el.style.setProperty('page-break-inside', 'avoid', 'important')
+  }
+}
+
+function nextAnimationFrame(): Promise<void> {
+  return new Promise(resolve => requestAnimationFrame(() => resolve()))
 }
 
 /** Let flex / zoom / footer images settle before the final pdf capture measure. */
@@ -144,15 +196,16 @@ async function settlePdfExportLayout(container: HTMLElement): Promise<void> {
   if (doc) bakeFooterImagesForCanvas(doc)
   syncPdfExportFrameHeight(container)
   void container.offsetHeight
-  await new Promise<void>(resolve => {
-    requestAnimationFrame(() => {
-      guardFooterTailAgainstPdfPageSlice(container)
-      if (doc) bakeFooterImagesForCanvas(doc)
-      syncPdfExportFrameHeight(container)
-      void container.offsetHeight
-      resolve()
-    })
-  })
+  await nextAnimationFrame()
+  await nextAnimationFrame()
+  guardFooterTailAgainstPdfPageSlice(container)
+  if (doc) bakeFooterImagesForCanvas(doc)
+  guardFooterTailAgainstPdfPageSlice(container)
+  syncPdfExportFrameHeight(container)
+  void container.offsetHeight
+  await nextAnimationFrame()
+  guardFooterTailAgainstPdfPageSlice(container)
+  syncPdfExportFrameHeight(container)
 }
 
 function applyPdfSheetLayout(el: HTMLElement): void {
@@ -371,6 +424,7 @@ function pdfCaptureTarget(
           page.style.setProperty('overflow', 'visible', 'important')
         }
         bakeFooterImagesForCanvas(clonedDoc)
+        if (page) guardFooterTailAgainstPdfPageSlice(page)
         const captureRoot = page ?? (clonedDoc.body as HTMLElement)
         if (captureRoot) {
           const h = measurePdfCaptureSize(captureRoot).height
