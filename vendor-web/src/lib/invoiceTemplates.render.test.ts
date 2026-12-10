@@ -74,6 +74,7 @@ describe('invoice templates render complete documents', () => {
       expect(html).toContain('<!--INV:legal:')
       expect(html).toContain('inv-doc-qr')
       expect(html).toContain('inv-doc-signature')
+      expect(html).toContain('inv-doc-signature-block')
       expect(html).toContain('data-kiterp-sheet-normalize')
       const doc = parse(html)
       expect(doc.querySelector('.inv-doc-legal-footer')).not.toBeNull()

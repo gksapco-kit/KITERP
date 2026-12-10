@@ -16,7 +16,17 @@ import { resolveApiBaseUrl } from '@/lib/apiBase'
 import { getAccessToken } from '@/lib/authTokenStorage'
 import { useVendorStore } from '@/stores/vendorStore'
 import { stripActiveContent, withNoScriptCsp, writeSafeHtml } from '@/lib/htmlSafety'
-import { A4_SHEET_WIDTH_PX, INVOICE_DOC_FOOTER_IMG_CSS, invoicePageSheetNormalizeCss } from '@/lib/documentPreview'
+import {
+  A4_SHEET_HEIGHT_PX,
+  A4_SHEET_WIDTH_PX,
+  INVOICE_DOC_FOOTER_IMG_CSS,
+  invoicePageSheetNormalizeCss,
+} from '@/lib/documentPreview'
+
+/** html2pdf raster slice height (A4 @ ~96dpi) — must match export page breaks. */
+const PDF_PAGE_SLICE_PX = A4_SHEET_HEIGHT_PX
+
+const PDF_PAGEBREAK_AVOID_SELECTORS = ['.inv-doc-signature-block', '.inv-doc-legal-footer', '.inv-doc-qr-wrap']
 
 const PDF_EXPORT_ROOT_ID = 'kiterp-pdf-export-root'
 const PDF_EXPORT_WRAP_ID = 'kiterp-pdf-export-wrap'
@@ -88,14 +98,57 @@ async function waitForImagesIn(root: HTMLElement): Promise<void> {
   )
 }
 
+/**
+ * html2pdf slices one tall canvas at fixed A4 heights — push signature + legal
+ * down with margin when they would be cut across a page boundary.
+ */
+function guardFooterTailAgainstPdfPageSlice(page: HTMLElement): void {
+  const sig = page.querySelector('.inv-doc-signature-block') as HTMLElement | null
+  const legal = page.querySelector('.inv-doc-legal-footer') as HTMLElement | null
+  if (!sig && !legal) return
+
+  const pageRect = page.getBoundingClientRect()
+  const slice = PDF_PAGE_SLICE_PX
+  const slack = 24
+  let top = Infinity
+  let bottom = 0
+  let anchor: HTMLElement | null = null
+
+  for (const el of [sig, legal]) {
+    if (!el) continue
+    const r = el.getBoundingClientRect()
+    const t = r.top - pageRect.top
+    top = Math.min(top, t)
+    bottom = Math.max(bottom, t + r.height)
+    if (!anchor) anchor = el
+  }
+  if (!anchor || !Number.isFinite(top)) return
+
+  const clusterH = bottom - top
+  const pageIndex = Math.floor(Math.max(0, top) / slice)
+  const pageEnd = (pageIndex + 1) * slice
+  const spaceLeft = pageEnd - top
+
+  if (spaceLeft >= clusterH + slack) return
+
+  const pad = Math.max(0, Math.ceil(spaceLeft))
+  const curMargin = parseFloat(getComputedStyle(anchor).marginTop) || 0
+  anchor.style.setProperty('margin-top', `${curMargin + pad}px`, 'important')
+  anchor.style.setProperty('break-inside', 'avoid', 'important')
+  anchor.style.setProperty('page-break-inside', 'avoid', 'important')
+}
+
 /** Let flex / zoom / footer images settle before the final pdf capture measure. */
 async function settlePdfExportLayout(container: HTMLElement): Promise<void> {
   const doc = container.ownerDocument
   if (doc) bakeFooterImagesForCanvas(doc)
+  guardFooterTailAgainstPdfPageSlice(container)
   syncPdfExportFrameHeight(container)
   void container.offsetHeight
   await new Promise<void>(resolve => {
     requestAnimationFrame(() => {
+      guardFooterTailAgainstPdfPageSlice(container)
+      bakeFooterImagesForCanvas(doc)
       syncPdfExportFrameHeight(container)
       void container.offsetHeight
       resolve()
@@ -623,7 +676,7 @@ export async function downloadAsPdf(
           letterRendering: true,
         },
         jsPDF: { unit: 'pt', format: 'a4', orientation, hotfixes: ['px_scaling'] },
-        pagebreak: { mode: ['css', 'legacy'] },
+        pagebreak: { mode: ['css', 'legacy'], avoid: PDF_PAGEBREAK_AVOID_SELECTORS },
       })
       .from(target)
       .save()
@@ -721,7 +774,7 @@ export async function generatePdfBlob(
         image:       imageType === 'png' ? { type: 'png' } : { type: 'jpeg', quality: imageQuality },
         html2canvas: { ...canvasOpts, useCORS: true, logging: false, letterRendering: true },
         jsPDF:       { unit: 'pt', format: 'a4', orientation, hotfixes: ['px_scaling'] },
-        pagebreak:   { mode: ['css', 'legacy'] },
+        pagebreak: { mode: ['css', 'legacy'], avoid: PDF_PAGEBREAK_AVOID_SELECTORS },
       })
       .from(target)
       .output('blob')

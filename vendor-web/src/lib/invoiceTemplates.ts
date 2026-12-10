@@ -2154,7 +2154,7 @@ function qrBlockFooter(settings: InvoiceSettings): string {
 function signatureBlock(settings: InvoiceSettings, vendorName: string): string {
   if (!settings.show_signature) return ''
   const displayName = settings.signatory_name || vendorName
-  return `<div style="text-align:center;min-width:160px;overflow:visible;padding-top:4px">
+  return `<div class="inv-doc-signature-block" style="text-align:center;min-width:160px;overflow:visible;padding-top:4px">
     ${settings.signature_url
       ? `<div class="inv-doc-signature-wrap" style="display:flex;align-items:center;justify-content:center;min-height:88px;width:220px;max-width:100%;margin:0 auto 6px;overflow:visible;background:#fff">
     <img class="inv-doc-signature" src="${settings.signature_url}" alt="" style="max-height:88px;max-width:220px;width:auto;height:auto;object-fit:contain;display:block;background:#fff" />
@@ -2909,11 +2909,13 @@ function thermalTemplate(inv: InvData, settings: InvoiceSettings, backendApiBase
 
   ${settings.show_signature ? `
   <div class="sep"></div>
+  <div class="inv-doc-signature-block">
   ${settings.signature_url
     ? `<div class="c inv-doc-signature-wrap"><img class="inv-doc-signature" src="${settings.signature_url}" alt="" style="max-height:48px;max-width:100%;width:auto;height:auto;object-fit:contain;display:block;margin:4px auto;background:#fff"/></div>`
     : `<div style="height:30px;border-bottom:1px solid #000;margin:0 20px 4px"></div>`}
   <div class="c" style="margin-top:2px">${signatureLabel}</div>
   <div class="c b">${settings.signatory_name || (inv.vendor_name || '')}</div>
+  </div>
   ` : ''}
 
   ${qrBlockFooter(settings) || qrBlockHeader(settings) ? `
