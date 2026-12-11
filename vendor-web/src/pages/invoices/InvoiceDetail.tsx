@@ -563,7 +563,7 @@ function InvoiceDocumentPreview({
               variant="outline"
               size="sm"
               className="h-8 gap-1.5 px-3 text-xs border-border shadow-sm"
-              disabled={actionsDisabled || loading || downloadLoading}
+              disabled={actionsDisabled || downloadLoading || (!html && loading)}
               onClick={onDownload}
               title="Download PDF"
             >
@@ -696,6 +696,14 @@ export default function InvoiceDetail() {
   })
 
   const isQuotation = isQuotationRoute || inv?.invoice_type === 'estimate'
+  const isPosSale = useMemo(
+    () => Boolean(inv && looksLikePosSale(inv as Record<string, unknown>)),
+    [inv],
+  )
+  /** Print/preview/PDF only need quote or invoice settings (+ POS when the sale is from POS). */
+  const documentSettingsLoading =
+    (isQuotation ? quotationSettingsLoading : invoiceSettingsLoading) ||
+    (isPosSale && posSettingsLoading)
   const listPath = isQuotation ? '/quotations' : '/invoices'
   const shareDocType = isQuotation ? 'quotation' as const : 'invoice' as const
   const storeName = useStoreName((inv as { store_id?: string } | undefined)?.store_id)
@@ -841,7 +849,7 @@ export default function InvoiceDetail() {
   )
 
   const handleDownloadPdf = useCallback(async () => {
-    if (!inv || settingsLoading || pdfBusyRef.current) return
+    if (!inv || documentSettingsLoading || pdfBusyRef.current) return
     pdfBusyRef.current = true
     const record = inv as Record<string, unknown>
     const s = fullLayoutInvoiceSettings(record, resolveDocSettings(record, effectiveSettings(record)))
@@ -888,7 +896,7 @@ export default function InvoiceDetail() {
     }
   }, [
     inv,
-    settingsLoading,
+    documentSettingsLoading,
     effectiveSettings,
     previewHtml,
     pdfWarmReady,
@@ -898,7 +906,7 @@ export default function InvoiceDetail() {
   ])
 
   const handlePrint = useCallback(async () => {
-    if (!inv || settingsLoading) return
+    if (!inv || documentSettingsLoading) return
     const record = inv as Record<string, unknown>
     const s = fullLayoutInvoiceSettings(record, resolveDocSettings(record, effectiveSettings(record)))
   await printInvoice(record, s, '', {
@@ -906,11 +914,11 @@ export default function InvoiceDetail() {
       loadProduct: loadProductForDocument,
       loadProductCatalog: loadProductCatalogForDocument,
     })
-  }, [inv, settingsLoading, effectiveSettings, previewHtml, loadCustomerForDocument, loadProductForDocument, loadProductCatalogForDocument])
+  }, [inv, documentSettingsLoading, effectiveSettings, previewHtml, loadCustomerForDocument, loadProductForDocument, loadProductCatalogForDocument])
 
   useEffect(() => {
-    if (!inv || settingsLoading) {
-      setPreviewLoading(settingsLoading)
+    if (!inv || documentSettingsLoading) {
+      setPreviewLoading(documentSettingsLoading)
       return
     }
     let cancelled = false
@@ -919,57 +927,70 @@ export default function InvoiceDetail() {
     pdfWarmCacheRef.current = null
     pdfWarmInFlightRef.current = null
     setPdfWarmReady(false)
-    const run = async () => {
-      setPreviewLoading(true)
-      setPreviewEnhancing(false)
-      const invRecord = inv as Record<string, unknown>
-      const s = fullLayoutInvoiceSettings(invRecord, resolveDocSettings(invRecord, effectiveSettings(invRecord)))
-      const buildOpts = {
-        loadCustomer: loadCustomerForDocument,
-        loadProduct: loadProductForDocument,
-        loadProductCatalog: loadProductCatalogForDocument,
-      }
-      try {
-        const fastHtml = await buildInvoiceDocumentHtml(invRecord, s, '', {
-          ...buildOpts,
-          embedMedia: false,
-        })
-        if (cancelled) return
+    const invRecord = inv as Record<string, unknown>
+    const s = fullLayoutInvoiceSettings(invRecord, resolveDocSettings(invRecord, effectiveSettings(invRecord)))
+    const buildOpts = {
+      loadCustomer: loadCustomerForDocument,
+      loadProduct: loadProductForDocument,
+      loadProductCatalog: loadProductCatalogForDocument,
+    }
+    setPreviewLoading(true)
+    setPreviewEnhancing(true)
+    preloadPdfEngine()
+
+    const startPdfWarm = (html: string) => {
+      const warmTask = (async () => {
+        const entry = await buildInvoicePdfWarmCache(html, invRecord, s)
+        if (cancelled || pdfWarmGenRef.current !== gen) return
+        if (entry) {
+          pdfWarmCacheRef.current = entry
+          setPdfWarmReady(true)
+        } else {
+          setPdfWarmReady(false)
+        }
+      })()
+      pdfWarmInFlightRef.current = warmTask.then(() => {}, () => {})
+      void warmTask.finally(() => {
+        if (pdfWarmGenRef.current === gen) pdfWarmInFlightRef.current = null
+      })
+    }
+
+    const fastPromise = buildInvoiceDocumentHtml(invRecord, s, '', {
+      ...buildOpts,
+      embedMedia: false,
+    })
+    const embedPromise = buildInvoiceDocumentHtml(invRecord, s, '', buildOpts)
+
+    void fastPromise
+      .then(fastHtml => {
+        if (cancelled || pdfWarmGenRef.current !== gen) return
         setPreviewHtml(fastHtml)
         setPreviewLoading(false)
-        preloadPdfEngine()
+      })
+      .catch(() => {
+        if (!cancelled && pdfWarmGenRef.current === gen) {
+          setPreviewLoading(false)
+        }
+      })
 
-        setPreviewEnhancing(true)
-        const html = await buildInvoiceDocumentHtml(invRecord, s, '', buildOpts)
-        if (cancelled) return
+    void embedPromise
+      .then(html => {
+        if (cancelled || pdfWarmGenRef.current !== gen) return
         setPreviewHtml(html)
         setPreviewEnhancing(false)
-
-        const warmTask = (async () => {
-          const entry = await buildInvoicePdfWarmCache(html, invRecord, s)
-          if (cancelled || pdfWarmGenRef.current !== gen) return
-          if (entry) {
-            pdfWarmCacheRef.current = entry
-            setPdfWarmReady(true)
-          } else {
-            setPdfWarmReady(false)
-          }
-        })()
-        pdfWarmInFlightRef.current = warmTask.then(() => {}, () => {})
-        void warmTask.finally(() => {
-          if (pdfWarmGenRef.current === gen) pdfWarmInFlightRef.current = null
-        })
-      } catch {
-        if (!cancelled) {
+        setPreviewLoading(false)
+        startPdfWarm(html)
+      })
+      .catch(() => {
+        if (!cancelled && pdfWarmGenRef.current === gen) {
           setPreviewHtml('')
-          setPreviewLoading(false)
           setPreviewEnhancing(false)
+          setPreviewLoading(false)
         }
-      }
-    }
-    run()
+      })
+
     return () => { cancelled = true }
-  }, [inv, settingsLoading, effectiveSettings, loadCustomerForDocument, loadProductForDocument, loadProductCatalogForDocument])
+  }, [inv, documentSettingsLoading, effectiveSettings, loadCustomerForDocument, loadProductForDocument, loadProductCatalogForDocument])
 
   const startEditing = useCallback(() => {
     if (!inv || !canEditInvoice) return
@@ -1166,9 +1187,9 @@ export default function InvoiceDetail() {
             </Button>
           ) : null}
           <Button variant="outline" size="sm" className="h-8 shrink-0 text-xs px-3"
-            disabled={settingsLoading}
+            disabled={documentSettingsLoading}
             onClick={() => void handlePrint()}>
-            {settingsLoading ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <Printer className="w-3.5 h-3.5 mr-1.5" />} Print
+            {documentSettingsLoading ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <Printer className="w-3.5 h-3.5 mr-1.5" />} Print
           </Button>
           <Button variant="outline" size="sm" className="h-8 shrink-0 text-xs px-3" onClick={() => {
             try {
@@ -1185,20 +1206,22 @@ export default function InvoiceDetail() {
             variant="outline"
             size="sm"
             className="h-8 shrink-0 gap-1.5 px-3 text-xs border-border shadow-sm"
-            disabled={settingsLoading || pdfDownloading || (!previewHtml && previewLoading)}
+            disabled={!inv || documentSettingsLoading || pdfDownloading}
             onClick={() => void handleDownloadPdf()}
             title={
               pdfWarmReady
                 ? 'PDF ready — instant download'
-                : previewLoading
-                  ? 'Loading invoice preview…'
-                  : 'Preparing PDF in background (first download may take a few seconds)'
+                : documentSettingsLoading
+                  ? 'Loading invoice settings…'
+                  : previewEnhancing
+                    ? 'Preparing PDF in background — click downloads when ready'
+                    : 'Download PDF'
             }
           >
-            {settingsLoading || pdfDownloading || (previewLoading && !previewHtml) ? (
+            {documentSettingsLoading || pdfDownloading ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin text-muted-foreground" />
             ) : (
-              <Download className={`w-3.5 h-3.5 ${pdfWarmReady ? 'text-green-600' : 'text-red-500'}`} />
+              <Download className={`w-3.5 h-3.5 ${pdfWarmReady ? 'text-green-600' : 'text-amber-600'}`} />
             )}
             {pdfDownloading ? 'Downloading…' : pdfWarmReady ? 'Download PDF' : 'Download PDF'}
           </Button>
@@ -1832,10 +1855,10 @@ export default function InvoiceDetail() {
           <InvoiceDocumentPreview
             html={previewHtml}
             paperSize={docSettings.paper_size ?? 'A4'}
-            loading={previewLoading || settingsLoading}
+            loading={previewLoading || documentSettingsLoading}
             enhancing={previewEnhancing}
             title={`${docLabel} Document`}
-            actionsDisabled={settingsLoading}
+            actionsDisabled={documentSettingsLoading}
             downloadLoading={pdfDownloading}
             freezeFitScale={pdfDownloading}
             onPrint={() => void handlePrint()}
