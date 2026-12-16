@@ -29,7 +29,6 @@ const PDF_PAGE_SLICE_PX = A4_SHEET_HEIGHT_PX
 const PDF_PAGEBREAK_AVOID_SELECTORS = [
   '.inv-doc-pdf-footer-tail',
   '.inv-doc-signature-block',
-  '.inv-doc-legal-footer',
   '.inv-doc-qr-wrap',
 ]
 
@@ -176,13 +175,51 @@ function guardFooterTailAgainstPdfPageSlice(page: HTMLElement): void {
     const spaceLeft = pageEnd - box.top
     if (spaceLeft >= box.height + slack) break
 
+    // A short tail (the legal line) must not open a page by itself.
+    const overflow = box.top + box.height - pageEnd
+    if (overflow > 0 && overflow <= 100) break
+
     const pad = Math.max(8, Math.ceil(spaceLeft) + 12)
     insertPdfPageSpacerBefore(anchor, pad)
   }
 
   for (const el of nodes) {
+    if (el.classList.contains('inv-doc-legal-footer')) continue
     el.style.setProperty('break-inside', 'avoid', 'important')
     el.style.setProperty('page-break-inside', 'avoid', 'important')
+  }
+}
+
+/** Pull a legal-line-only overflow back onto the previous page. */
+function keepShortTailOnSamePage(page: HTMLElement): void {
+  const slice = pdfPageSliceHeightPx(page)
+  const bottom = () => measureContentBottomPx(page)
+  const lastSlice = (h: number) => {
+    const pages = Math.ceil(h / slice)
+    if (pages <= 1) return 0
+    return h - (pages - 1) * slice
+  }
+  if (lastSlice(bottom()) === 0 || lastSlice(bottom()) > 120) return
+  page.querySelectorAll('.inv-doc-pdf-page-spacer').forEach(node => node.remove())
+  page.style.setProperty('padding-bottom', '4px', 'important')
+  const legal = page.querySelector('.inv-doc-legal-footer') as HTMLElement | null
+  if (legal) {
+    legal.style.setProperty('margin-top', '4px', 'important')
+    legal.style.setProperty('padding-top', '4px', 'important')
+    legal.style.setProperty('padding-bottom', '0', 'important')
+    legal.style.setProperty('break-before', 'avoid', 'important')
+    legal.style.setProperty('page-break-before', 'avoid', 'important')
+    legal.style.setProperty('break-inside', 'auto', 'important')
+    legal.style.setProperty('page-break-inside', 'auto', 'important')
+  }
+  void page.offsetHeight
+  const after = bottom()
+  const tail = lastSlice(after)
+  if (tail > 0 && tail <= 120) {
+    const pages = Math.ceil(after / slice)
+    const target = (pages - 1) * slice
+    const z = readPageFontZoom(page) * (target / after)
+    if (z >= 0.92) page.style.setProperty('zoom', String(z))
   }
 }
 
@@ -205,6 +242,7 @@ async function settlePdfExportLayout(container: HTMLElement): Promise<void> {
   void container.offsetHeight
   await nextAnimationFrame()
   guardFooterTailAgainstPdfPageSlice(container)
+  keepShortTailOnSamePage(container)
   syncPdfExportFrameHeight(container)
 }
 
@@ -237,7 +275,7 @@ function mountPdfExportHtml(html: string): HTMLElement {
     `width:${A4_SHEET_WIDTH_PX}px`,
     'height:1px',
     'border:0',
-    'visibility:hidden',
+    'opacity:0',
     'pointer-events:none',
     'z-index:-1',
   ].join(';')
@@ -329,13 +367,20 @@ function measurePdfCaptureSize(el: HTMLElement, fontZoom = 1): { width: number; 
     el.getBoundingClientRect().width * z,
   ))
   const contentBottom = measureContentBottomPx(el)
-  const height = Math.max(
+  let height = Math.max(
     320,
     contentBottom,
     el.scrollHeight,
     el.offsetHeight,
     Math.ceil(el.getBoundingClientRect().height),
-  ) + 96
+  ) + 8
+  const slice = PDF_PAGE_SLICE_PX * z
+  const pages = Math.ceil(height / slice)
+  const lastPage = height - (pages - 1) * slice
+  // Drop a trailing slice that is only leftover padding, never painted content.
+  if (pages > 1 && lastPage > 0 && lastPage < 80 && contentBottom <= (pages - 1) * slice) {
+    height = Math.max(contentBottom, (pages - 1) * slice)
+  }
   return { width, height }
 }
 
@@ -424,12 +469,15 @@ function pdfCaptureTarget(
           page.style.setProperty('overflow', 'visible', 'important')
         }
         bakeFooterImagesForCanvas(clonedDoc)
-        if (page) guardFooterTailAgainstPdfPageSlice(page)
+        if (page) {
+          guardFooterTailAgainstPdfPageSlice(page)
+          keepShortTailOnSamePage(page)
+        }
         const captureRoot = page ?? (clonedDoc.body as HTMLElement)
         if (captureRoot) {
+          captureRoot.style.setProperty('padding-bottom', '6px', 'important')
           const h = measurePdfCaptureSize(captureRoot).height
           captureRoot.style.setProperty('min-height', `${h}px`, 'important')
-          captureRoot.style.setProperty('padding-bottom', '28px', 'important')
         }
       },
     },
@@ -675,14 +723,264 @@ export function preloadPdfEngine(): void {
   void loadHtml2Pdf()
 }
 
+const PX_TO_PT = 72 / 96
+
+type Rgb = { r: number; g: number; b: number }
+
+function parseCssColor(value: string): Rgb | null {
+  const raw = value.trim()
+  if (!raw || raw === 'transparent') return null
+  const rgb = raw.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i)
+  if (rgb) {
+    const alpha = rgb[4] == null ? 1 : Number(rgb[4])
+    if (alpha < 0.05) return null
+    return { r: Number(rgb[1]), g: Number(rgb[2]), b: Number(rgb[3]) }
+  }
+  const hex = raw.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)
+  if (!hex) return null
+  let h = hex[1]
+  if (h.length === 3) h = h.split('').map(ch => ch + ch).join('')
+  return {
+    r: parseInt(h.slice(0, 2), 16),
+    g: parseInt(h.slice(2, 4), 16),
+    b: parseInt(h.slice(4, 6), 16),
+  }
+}
+
+function bufferToBinary(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf)
+  let binary = ''
+  const size = 8192
+  for (let i = 0; i < bytes.length; i += size) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + size))
+  }
+  return binary
+}
+
+let dejaVuFonts: { regular: string; bold: string } | null = null
+
+async function loadDejaVuFonts(): Promise<{ regular: string; bold: string }> {
+  if (dejaVuFonts) return dejaVuFonts
+  const base = import.meta.env.BASE_URL || '/'
+  const prefix = base.endsWith('/') ? base : `${base}/`
+  const [regular, bold] = await Promise.all([
+    fetch(`${prefix}fonts/DejaVuSans.ttf`).then(res => {
+      if (!res.ok) throw new Error('font')
+      return res.arrayBuffer()
+    }),
+    fetch(`${prefix}fonts/DejaVuSans-Bold.ttf`).then(res => {
+      if (!res.ok) throw new Error('font')
+      return res.arrayBuffer()
+    }),
+  ])
+  dejaVuFonts = { regular: bufferToBinary(regular), bold: bufferToBinary(bold) }
+  return dejaVuFonts
+}
+
+function textLineRuns(
+  node: Text,
+  fontPx: number,
+): Array<{ text: string; left: number; right: number; bottom: number }> {
+  const value = node.textContent || ''
+  const runs: Array<{ text: string; left: number; right: number; bottom: number }> = []
+  let current: { text: string; left: number; right: number; bottom: number } | null = null
+  const sameLine = Math.max(4, fontPx * 0.55)
+  for (let i = 0; i < value.length; i += 1) {
+    const range = node.ownerDocument.createRange()
+    range.setStart(node, i)
+    range.setEnd(node, i + 1)
+    const rect = range.getBoundingClientRect()
+    if (rect.width <= 0 && rect.height <= 0) continue
+    if (!current || Math.abs(rect.bottom - current.bottom) > sameLine) {
+      current = { text: value[i], left: rect.left, right: rect.right, bottom: rect.bottom }
+      runs.push(current)
+    } else {
+      current.text += value[i]
+      current.right = Math.max(current.right, rect.right)
+      current.bottom = Math.max(current.bottom, rect.bottom)
+    }
+  }
+  return runs
+}
+
+function imageDataUrl(img: HTMLImageElement): string | null {
+  const src = img.currentSrc || img.src
+  if (src.startsWith('data:image/')) return src
+  if (!img.naturalWidth || !img.naturalHeight) return null
+  try {
+    const canvas = img.ownerDocument.createElement('canvas')
+    canvas.width = img.naturalWidth
+    canvas.height = img.naturalHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.drawImage(img, 0, 0)
+    return canvas.toDataURL('image/png')
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Real PDF text and separate images, so a viewer can offer Edit text or Edit image
+ * from whatever is selected. A flattened page picture only offers Edit image.
+ */
+async function buildSelectablePdfBlob(
+  root: HTMLElement,
+  orientation: 'portrait' | 'landscape',
+): Promise<Blob> {
+  const { jsPDF } = await import('jspdf')
+  const fonts = await loadDejaVuFonts()
+  const pdf = new jsPDF({ unit: 'pt', format: 'a4', orientation, compress: false })
+  pdf.addFileToVFS('DejaVuSans.ttf', fonts.regular)
+  pdf.addFileToVFS('DejaVuSans-Bold.ttf', fonts.bold)
+  pdf.addFont('DejaVuSans.ttf', 'DejaVuSans', 'normal', undefined, 'Identity-H')
+  pdf.addFont('DejaVuSans-Bold.ttf', 'DejaVuSans', 'bold', undefined, 'Identity-H')
+
+  const pageHeightPx = A4_SHEET_HEIGHT_PX
+  const contentHeight = Math.max(root.scrollHeight, measureContentBottomPx(root))
+  const pageCount = Math.max(1, Math.ceil(contentHeight / pageHeightPx))
+  for (let i = 1; i < pageCount; i += 1) pdf.addPage()
+
+  const origin = root.getBoundingClientRect()
+  let paintedText = 0
+  const usePage = (topPx: number) => {
+    const index = Math.min(pageCount - 1, Math.max(0, Math.floor(topPx / pageHeightPx)))
+    pdf.setPage(index + 1)
+    return topPx - index * pageHeightPx
+  }
+
+  const paintBox = (el: HTMLElement) => {
+    const style = el.ownerDocument.defaultView?.getComputedStyle(el)
+    if (!style || style.display === 'none' || style.visibility === 'hidden') return
+    const rect = el.getBoundingClientRect()
+    if (rect.width < 0.5 || rect.height < 0.5) return
+    const topPx = usePage(rect.top - origin.top)
+    const x = (rect.left - origin.left) * PX_TO_PT
+    const y = topPx * PX_TO_PT
+    const w = rect.width * PX_TO_PT
+    const h = rect.height * PX_TO_PT
+    const fill = parseCssColor(style.backgroundColor)
+    if (fill) {
+      pdf.setFillColor(fill.r, fill.g, fill.b)
+      pdf.rect(x, y, w, h, 'F')
+    }
+    const sides = [
+      ['Top', x, y, w, 0],
+      ['Bottom', x, y + h, w, 0],
+      ['Left', x, y, 0, h],
+      ['Right', x + w, y, 0, h],
+    ] as const
+    for (const [side, sx, sy, sw, sh] of sides) {
+      const width = parseFloat(style.getPropertyValue(`border-${side.toLowerCase()}-width`)) || 0
+      const borderStyle = style.getPropertyValue(`border-${side.toLowerCase()}-style`)
+      const color = parseCssColor(style.getPropertyValue(`border-${side.toLowerCase()}-color`))
+      if (width < 0.4 || borderStyle === 'none' || !color) continue
+      pdf.setDrawColor(color.r, color.g, color.b)
+      pdf.setLineWidth(Math.max(0.4, width * PX_TO_PT))
+      if (sw > 0) pdf.line(sx, sy, sx + sw, sy)
+      else pdf.line(sx, sy, sx, sy + sh)
+    }
+  }
+
+  const paintImage = (img: HTMLImageElement) => {
+    const data = imageDataUrl(img)
+    const rect = img.getBoundingClientRect()
+    if (!data || rect.width < 1 || rect.height < 1) return
+    const topPx = usePage(rect.top - origin.top)
+    const format = data.includes('image/jpeg') || data.includes('image/jpg') ? 'JPEG' : 'PNG'
+    try {
+      pdf.addImage(
+        data,
+        format,
+        (rect.left - origin.left) * PX_TO_PT,
+        topPx * PX_TO_PT,
+        rect.width * PX_TO_PT,
+        rect.height * PX_TO_PT,
+      )
+    } catch {
+      /* skip an image the PDF engine cannot embed */
+    }
+  }
+
+  const paintText = (node: Text) => {
+    const parent = node.parentElement
+    if (!parent) return
+    const style = parent.ownerDocument.defaultView?.getComputedStyle(parent)
+    if (!style || style.display === 'none' || style.visibility === 'hidden') return
+    if (parseFloat(style.opacity) === 0) return
+    const color = parseCssColor(style.color) || { r: 17, g: 17, b: 17 }
+    const fontPx = parseFloat(style.fontSize) || 12
+    const weight = style.fontWeight
+    const bold = weight === 'bold' || Number(weight) >= 600
+    const styleName = bold ? 'bold' : 'normal'
+    let transform = style.textTransform
+    pdf.setTextColor(color.r, color.g, color.b)
+    for (const run of textLineRuns(node, fontPx)) {
+      let text = run.text.replace(/\s+/g, ' ')
+      if (!text.trim()) continue
+      if (transform === 'uppercase') text = text.toUpperCase()
+      else if (transform === 'lowercase') text = text.toLowerCase()
+      const unicode = /[^\u0000-\u00FF]/.test(text)
+      pdf.setFont(unicode ? 'DejaVuSans' : 'helvetica', styleName)
+      const size = fontPx * PX_TO_PT
+      pdf.setFontSize(size)
+      const domWidth = Math.max(0, (run.right - run.left) * PX_TO_PT)
+      const x = (run.left - origin.left) * PX_TO_PT
+      const y = usePage(run.bottom - origin.top - fontPx * 0.2) * PX_TO_PT
+      if (y < -4 || y > pdf.internal.pageSize.getHeight() + 4) continue
+      try {
+        const drawn = pdf.getTextWidth(text)
+        if (drawn > domWidth + 0.6 && domWidth > 0) {
+          const fitted = size * (domWidth / drawn)
+          pdf.setFontSize(Math.max(size * 0.86, fitted))
+        }
+        pdf.text(text, x, y)
+        paintedText += 1
+      } catch {
+        /* skip a run the font cannot encode */
+      }
+    }
+  }
+
+  const walkBoxes = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) return
+    if (!(node instanceof HTMLElement)) return
+    const tag = node.tagName
+    if (tag === 'SCRIPT' || tag === 'STYLE') return
+    if (tag === 'IMG') {
+      paintImage(node as HTMLImageElement)
+      return
+    }
+    paintBox(node)
+    for (const child of Array.from(node.childNodes)) walkBoxes(child)
+  }
+
+  const walkText = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      paintText(node as Text)
+      return
+    }
+    if (!(node instanceof HTMLElement)) return
+    const tag = node.tagName
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IMG') return
+    for (const child of Array.from(node.childNodes)) walkText(child)
+  }
+
+  walkBoxes(root)
+  walkText(root)
+  if (paintedText < 1) throw new Error('PDF text layer was empty')
+  return pdf.output('blob')
+}
+
 /**
  * Download a document as a PDF directly to the local machine's Downloads folder.
  *
- * Uses html2pdf.js (bundled with the app and loaded on first use) to render CSS borders,
- * flex layouts and fonts and to handle page breaks.
+ * Writes real text and separate images (logo, signature, QR) so a PDF viewer can
+ * offer Edit text or Edit image from the selection. If that render fails, the
+ * page is saved as a picture instead.
  *
  * The PDF is generated entirely in-page (a hidden off-screen div), so no popup
- * window appears.  jsPDF.save() triggers a silent browser download.
+ * window appears.
  *
  * @param margin       Extra whitespace (mm) on all sides. Default 5 mm.
  * @param orientation  PDF page orientation. Default 'portrait'.
@@ -696,13 +994,19 @@ export async function downloadAsPdf(
   const margin       = Math.max(0, opts.margin ?? 0)
   const orientation  = opts.orientation ?? 'portrait'
   const imageQuality = Math.min(1, Math.max(0.5, opts.imageQuality ?? 0.98))
-  const imageType    = opts.imageType ?? 'jpeg'
 
   const container = mountPdfExportHtml(html)
 
   try {
     await waitForImagesIn(container)
     await settlePdfExportLayout(container)
+    try {
+      const blob = await buildSelectablePdfBlob(container, orientation)
+      triggerBlobDownload(blob, safeName.endsWith('.pdf') ? safeName : `${safeName}.pdf`)
+      return
+    } catch {
+      /* fall through to the picture PDF */
+    }
     const { target, html2canvas: canvasOpts } = pdfCaptureTarget(container, opts.canvasScale)
     const h2p = opts.html2pdf ?? await loadHtml2Pdf()
     const pageImageType = opts.imageType ?? 'jpeg'
@@ -817,6 +1121,11 @@ export async function generatePdfBlob(
   try {
     await waitForImagesIn(container)
     await settlePdfExportLayout(container)
+    try {
+      return await buildSelectablePdfBlob(container, orientation)
+    } catch {
+      /* fall through to the picture PDF */
+    }
     const { target, html2canvas: canvasOpts } = pdfCaptureTarget(container, opts.canvasScale)
     const h2p = opts.html2pdf ?? await loadHtml2Pdf()
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

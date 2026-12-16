@@ -130,10 +130,16 @@ img.inv-doc-qr{
   image-rendering:pixelated!important;
   image-rendering:crisp-edges!important;
 }
-.inv-doc-signature-block,.inv-doc-legal-footer,.inv-doc-pdf-footer-tail{
+.inv-doc-signature-block,.inv-doc-pdf-footer-tail{
   break-inside:avoid!important;
   page-break-inside:avoid!important;
   -webkit-column-break-inside:avoid!important;
+}
+.inv-doc-legal-footer{
+  break-before:avoid!important;
+  page-break-before:avoid!important;
+  break-inside:auto!important;
+  page-break-inside:auto!important;
 }
 .inv-doc-pdf-page-spacer{display:block!important;width:100%!important;margin:0!important;padding:0!important;border:0!important;background:transparent!important}
 `
@@ -171,7 +177,8 @@ function previewFitStyles(paperSize?: string): string {
 ${invoicePageSheetNormalizeCss(paperSize)}
 @media print{
   html,body{width:auto!important;max-width:none!important;min-width:0!important;background:#fff!important}
-  .page{width:100%!important;max-width:100%!important;margin:0!important}
+  .page{width:100%!important;max-width:100%!important;min-height:0!important;height:auto!important;margin:0!important;page-break-after:auto!important}
+  .inv-doc-legal-footer{break-before:avoid!important;page-break-before:avoid!important;break-inside:auto!important;page-break-inside:auto!important}
 }
 .inv-header-row{text-align:left!important}
 .inv-vendor-identity:not(.inv-vendor-header-meta){text-align:left!important}
@@ -191,7 +198,8 @@ function previewFitStylesFullWindow(paperSize?: string): string {
 }
 @media print{
   html,body{width:auto!important;max-width:none!important;padding:0!important;background:#fff!important;display:block!important}
-  .page{width:100%!important;max-width:100%!important;margin:0!important;box-shadow:none!important}
+  .page{width:100%!important;max-width:100%!important;min-height:0!important;height:auto!important;margin:0!important;box-shadow:none!important;page-break-after:auto!important}
+  .inv-doc-legal-footer{break-before:avoid!important;page-break-before:avoid!important;break-inside:auto!important;page-break-inside:auto!important}
 }
 .inv-header-row{text-align:left!important}
 .inv-vendor-identity:not(.inv-vendor-header-meta){text-align:left!important}

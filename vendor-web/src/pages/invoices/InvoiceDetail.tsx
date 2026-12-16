@@ -31,7 +31,6 @@ import {
   printInvoice,
   buildInvoiceDocumentHtml,
   downloadInvoiceWithTemplate,
-  buildInvoicePdfWarmCache,
   downloadInvoicePdfBlobIfReady,
   documentHtmlNeedsMediaEmbed,
   preloadPdfEngine,
@@ -336,11 +335,9 @@ function InvoiceDocumentPreview({
   onTogglePanel,
   onClose,
   paperSize = 'A4',
-  enhancing,
 }: {
   html: string
   loading: boolean
-  enhancing?: boolean
   paperSize?: PaperSize
   title: string
   onPrint: () => void
@@ -514,11 +511,6 @@ function InvoiceDocumentPreview({
         <div className="flex items-center gap-2 min-w-0">
           <Eye className="w-4 h-4 text-blue-500 shrink-0" />
           <span className="text-sm font-semibold text-gray-800 truncate">{title}</span>
-          {enhancing && !loading && (
-            <span className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-100 px-1.5 py-0.5 rounded">
-              Sharpening…
-            </span>
-          )}
         </div>
         <div className="flex items-center gap-1 shrink-0">
           {onTogglePanel && focus === 'preview' && (
@@ -821,7 +813,6 @@ export default function InvoiceDetail() {
 
   const [previewHtml, setPreviewHtml] = useState('')
   const [previewLoading, setPreviewLoading] = useState(true)
-  const [previewEnhancing, setPreviewEnhancing] = useState(false)
   const [pdfDownloading, setPdfDownloading] = useState(false)
   const [pdfWarmReady, setPdfWarmReady] = useState(false)
   const pdfBusyRef = useRef(false)
@@ -915,10 +906,12 @@ export default function InvoiceDetail() {
       loadProductCatalog: loadProductCatalogForDocument,
     })
   }, [inv, documentSettingsLoading, effectiveSettings, previewHtml, loadCustomerForDocument, loadProductForDocument, loadProductCatalogForDocument])
+  // POS receipt settings must not retrigger the preview for normal invoices.
+  const posSettingsForDoc = isPosSale ? posReceiptSettings : undefined
 
   useEffect(() => {
     if (!inv || documentSettingsLoading) {
-      setPreviewLoading(documentSettingsLoading)
+      setPreviewLoading(true)
       return
     }
     let cancelled = false
@@ -928,69 +921,31 @@ export default function InvoiceDetail() {
     pdfWarmInFlightRef.current = null
     setPdfWarmReady(false)
     const invRecord = inv as Record<string, unknown>
-    const s = fullLayoutInvoiceSettings(invRecord, resolveDocSettings(invRecord, effectiveSettings(invRecord)))
-    const buildOpts = {
-      loadCustomer: loadCustomerForDocument,
-      loadProduct: loadProductForDocument,
-      loadProductCatalog: loadProductCatalogForDocument,
-    }
+    const base: InvoiceSettings = posSettingsForDoc
+      ? { ...invSettings, ...posSettingsForDoc }
+      : invSettings
+    const s = fullLayoutInvoiceSettings(invRecord, resolveDocSettings(invRecord, base))
     setPreviewLoading(true)
-    setPreviewEnhancing(true)
     preloadPdfEngine()
 
-    const startPdfWarm = (html: string) => {
-      const warmTask = (async () => {
-        const entry = await buildInvoicePdfWarmCache(html, invRecord, s)
-        if (cancelled || pdfWarmGenRef.current !== gen) return
-        if (entry) {
-          pdfWarmCacheRef.current = entry
-          setPdfWarmReady(true)
-        } else {
-          setPdfWarmReady(false)
-        }
-      })()
-      pdfWarmInFlightRef.current = warmTask.then(() => {}, () => {})
-      void warmTask.finally(() => {
-        if (pdfWarmGenRef.current === gen) pdfWarmInFlightRef.current = null
-      })
-    }
-
-    const fastPromise = buildInvoiceDocumentHtml(invRecord, s, '', {
-      ...buildOpts,
+    // One fast build. Image URLs paint in the iframe; print/PDF embed media on demand.
+    void buildInvoiceDocumentHtml(invRecord, s, '', {
       embedMedia: false,
+      loadCustomer: loadCustomerForDocument,
     })
-    const embedPromise = buildInvoiceDocumentHtml(invRecord, s, '', buildOpts)
-
-    void fastPromise
-      .then(fastHtml => {
-        if (cancelled || pdfWarmGenRef.current !== gen) return
-        setPreviewHtml(fastHtml)
-        setPreviewLoading(false)
-      })
-      .catch(() => {
-        if (!cancelled && pdfWarmGenRef.current === gen) {
-          setPreviewLoading(false)
-        }
-      })
-
-    void embedPromise
       .then(html => {
         if (cancelled || pdfWarmGenRef.current !== gen) return
         setPreviewHtml(html)
-        setPreviewEnhancing(false)
         setPreviewLoading(false)
-        startPdfWarm(html)
       })
       .catch(() => {
-        if (!cancelled && pdfWarmGenRef.current === gen) {
-          setPreviewHtml('')
-          setPreviewEnhancing(false)
-          setPreviewLoading(false)
-        }
+        if (cancelled || pdfWarmGenRef.current !== gen) return
+        setPreviewHtml('')
+        setPreviewLoading(false)
       })
 
     return () => { cancelled = true }
-  }, [inv, documentSettingsLoading, effectiveSettings, loadCustomerForDocument, loadProductForDocument, loadProductCatalogForDocument])
+  }, [inv, documentSettingsLoading, invSettings, posSettingsForDoc, loadCustomerForDocument])
 
   const startEditing = useCallback(() => {
     if (!inv || !canEditInvoice) return
@@ -1213,9 +1168,7 @@ export default function InvoiceDetail() {
                 ? 'PDF ready — instant download'
                 : documentSettingsLoading
                   ? 'Loading invoice settings…'
-                  : previewEnhancing
-                    ? 'Preparing PDF in background — click downloads when ready'
-                    : 'Download PDF'
+                  : 'Download PDF'
             }
           >
             {documentSettingsLoading || pdfDownloading ? (
@@ -1854,9 +1807,8 @@ export default function InvoiceDetail() {
         >
           <InvoiceDocumentPreview
             html={previewHtml}
-            paperSize={docSettings.paper_size ?? 'A4'}
             loading={previewLoading || documentSettingsLoading}
-            enhancing={previewEnhancing}
+            paperSize={docSettings.paper_size ?? 'A4'}
             title={`${docLabel} Document`}
             actionsDisabled={documentSettingsLoading}
             downloadLoading={pdfDownloading}

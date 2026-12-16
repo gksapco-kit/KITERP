@@ -717,6 +717,8 @@ export function getTemplateColorLabel(hex: string): string {
 
 import { resolveInfocomxLogoUrl } from '@/lib/infocomxBranding'
 import { mayUseInfocomxHrAssetsForSlug } from '@/lib/infocomxVendorScope'
+import { vendorApi, type StoreRecord } from '@/api/vendor'
+import { useAuthStore } from '@/stores/authStore'
 import { useVendorStore } from '@/stores/vendorStore'
 import { buildCustomerStoreLink } from '@/lib/liveStorefrontUrl'
 import {
@@ -1190,6 +1192,72 @@ function resolveVendorWebsiteForDocument(inv: InvData, settings: InvoiceSettings
   return ''
 }
 
+function firstContactValue(...values: Array<string | null | undefined>): string {
+  for (const value of values) {
+    const text = String(value || '').trim()
+    if (text && text !== '-' && text !== '—') return text
+  }
+  return ''
+}
+
+function contactList(primary: string | null | undefined, extras: unknown): string[] {
+  const out: string[] = []
+  const push = (value: string) => {
+    if (!value || out.some(item => item.toLowerCase() === value.toLowerCase())) return
+    out.push(value)
+  }
+  push(firstContactValue(primary))
+  if (Array.isArray(extras)) {
+    for (const item of extras) {
+      if (typeof item === 'string') push(firstContactValue(item))
+    }
+  }
+  return out
+}
+
+const storeContactInflight = new Map<string, Promise<StoreRecord | null>>()
+
+function loadInvoiceStore(storeId: string): Promise<StoreRecord | null> {
+  const existing = storeContactInflight.get(storeId)
+  if (existing) return existing
+  const pending = vendorApi.getStore(storeId)
+    .then(result => result.store ?? null)
+    .catch(() => null)
+    .finally(() => { storeContactInflight.delete(storeId) })
+  storeContactInflight.set(storeId, pending)
+  return pending
+}
+
+/** Business-unit address, phone, and email from the profile. Login contact fills any gap. */
+function mergeStoreContact(inv: InvData, store: StoreRecord): InvData {
+  const out: InvData = { ...inv }
+  const name = firstContactValue(store.name)
+  if (name) out.vendor_name = name
+  const address = store.address
+  if (address) {
+    const street = firstContactValue(address.street)
+    const city = firstContactValue(address.city)
+    const state = firstContactValue(address.state)
+    const postal = firstContactValue(address.pincode)
+    const country = firstContactValue(address.country)
+    if (street || city || state || postal || country) {
+      out.vendor_address = {
+        ...(street ? { street } : {}),
+        ...(city ? { city } : {}),
+        ...(state ? { state } : {}),
+        ...(postal ? { postal_code: postal } : {}),
+        ...(country ? { country } : {}),
+      }
+    }
+  }
+  const settings = (store.settings || {}) as Record<string, unknown>
+  const phones = contactList(store.phone, settings.support_phones)
+  const email = firstContactValue(store.email)
+  if (phones.length) out.vendor_phone = phones.join(' · ')
+  if (email) out.vendor_email = email
+  return out
+}
+
 /**
  * Live vendor profile for header blocks (address, GSTIN, PAN, phone, email).
  * Template preview uses the store; created invoices must not rely on stale/incomplete snapshots.
@@ -1234,6 +1302,9 @@ function overlayVendorProfileOnInvoice(inv: InvData): InvData {
 
 type CustomerMasterSlice = {
   gstin?: string | null
+  full_name?: string | null
+  phone?: string | null
+  email?: string | null
   pan_number?: string | null
   billing_address?: Record<string, string> | null
   shipping_addresses?: Array<Record<string, string>> | null
@@ -1358,6 +1429,121 @@ function enrichInvoiceForDocumentRender(inv: InvData): InvData {
   return applyInvoiceShippingAddressFallback(out)
 }
 
+function contactDigits(value: unknown): string {
+  return String(value || '').replace(/\D/g, '')
+}
+
+function sameContactPhone(customerValue: unknown, businessValues: unknown[]): boolean {
+  const digits = contactDigits(customerValue)
+  if (digits.length < 8) return false
+  return businessValues.some(value => {
+    const raw = String(value || '')
+    if (!raw.trim()) return false
+    return raw.split('·').some(part => contactDigits(part) === digits)
+  })
+}
+
+function sameContactEmail(customerValue: unknown, businessValues: unknown[]): boolean {
+  const email = String(customerValue || '').trim().toLowerCase()
+  if (!email) return false
+  return businessValues.some(value => {
+    const raw = String(value || '').trim().toLowerCase()
+    if (!raw) return false
+    return raw.split(',').some(part => part.trim() === email)
+  })
+}
+
+function addressMatchKey(value: unknown): { line: string; streetPostal: string } {
+  const addr = (value && typeof value === 'object' ? value : {}) as Record<string, string>
+  const line = vendorAddr(addr).replace(/\s+/g, ' ').trim().toLowerCase()
+  const street = String(addr.street || addr.street_address || addr.address_line1 || addr.line1 || '')
+    .replace(/\s+/g, ' ').trim().toLowerCase()
+  const postal = String(addr.postal_code || addr.pincode || addr.zip || '').replace(/\s+/g, '').trim().toLowerCase()
+  const streetPostal = street && postal ? `${street}|${postal}` : ''
+  return { line, streetPostal }
+}
+
+function sameContactAddress(customerValue: unknown, businessValues: unknown[]): boolean {
+  const customerKey = addressMatchKey(customerValue)
+  if (!customerKey.line) return false
+  return businessValues.some(value => {
+    const businessKey = addressMatchKey(value)
+    if (customerKey.line && businessKey.line && customerKey.line === businessKey.line) return true
+    return Boolean(customerKey.streetPostal) && customerKey.streetPostal === businessKey.streetPostal
+  })
+}
+
+/** Bill To / Ship To stay the customer's. Business profile is the center header only. */
+function applyCustomerBillShip(inv: InvData, customer: CustomerMasterSlice): InvData {
+  const out: InvData = { ...inv }
+  const name = String(customer.full_name || '').trim()
+  if (name) out.customer_name = name
+  out.customer_phone = firstContactValue(customer.phone)
+  out.customer_email = firstContactValue(customer.email)
+  out.customer_gstin = String(customer.gstin || '').trim()
+  out.customer_pan = String(customer.pan_number || '').trim().toUpperCase()
+    || panFromGstin(String(customer.gstin || ''))
+  const bill = pickCustomerBillingFromMaster(customer)
+  out.billing_address = bill ?? {}
+  const ships = customer.shipping_addresses
+  let ship: Record<string, string> | undefined
+  if (Array.isArray(ships) && ships.length > 0) {
+    const idx = customer.default_address_index ?? 0
+    ship = normalizeInvoiceBillingAddress(ships[idx] ?? ships[0])
+  }
+  out.shipping_address = ship ?? (bill ? { ...bill } : {})
+  return out
+}
+
+function stripAdminContactFromCustomerBlocks(inv: InvData): InvData {
+  const out: InvData = { ...inv }
+  let vendorPhone = ''
+  let vendorEmail = ''
+  let vendorStreet = ''
+  let vendorCity = ''
+  let vendorState = ''
+  let vendorPostal = ''
+  let vendorCountry = ''
+  let loginPhone = ''
+  let loginEmail = ''
+  try {
+    const vendor = useVendorStore.getState().vendor
+    vendorPhone = String(vendor?.support_phone || vendor?.primary_phone || '')
+    vendorEmail = String(vendor?.support_email || vendor?.primary_email || '')
+    vendorStreet = String(vendor?.street_address || '')
+    vendorCity = String(vendor?.city || '')
+    vendorState = String(vendor?.state || '')
+    vendorPostal = String(vendor?.postal_code || '')
+    vendorCountry = String(vendor?.country || '')
+    const user = useAuthStore.getState().user
+    loginPhone = String(user?.phone || '')
+    loginEmail = String(user?.email || '')
+  } catch {
+    /* profile store optional */
+  }
+  const phones = [out.vendor_phone, vendorPhone, loginPhone]
+  const emails = [out.vendor_email, vendorEmail, loginEmail]
+  const addresses = [
+    out.vendor_address,
+    {
+      street: vendorStreet,
+      city: vendorCity,
+      state: vendorState,
+      postal_code: vendorPostal,
+      country: vendorCountry,
+    },
+  ]
+  if (sameContactPhone(out.customer_phone, phones)) out.customer_phone = ''
+  if (sameContactEmail(out.customer_email, emails)) out.customer_email = ''
+  if (sameContactAddress(out.billing_address, addresses)) out.billing_address = {}
+  if (sameContactAddress(out.shipping_address, addresses)) out.shipping_address = {}
+  if (!addressHasContent(out.shipping_address as Record<string, string>)
+    && addressHasContent(out.billing_address as Record<string, string>)) {
+    out.shipping_address = { ...(out.billing_address as Record<string, string>) }
+  }
+  return out
+}
+
 export async function enrichInvoiceFromCustomerMaster(
   inv: InvData,
   loadCustomer?: (customerId: string) => Promise<CustomerMasterSlice>,
@@ -1365,35 +1551,13 @@ export async function enrichInvoiceFromCustomerMaster(
   let out = enrichInvoiceForDocumentRender({ ...inv })
   const customerId = String(out.customer_id || '').trim()
   if (!customerId || !loadCustomer) return out
-  const needBill = !addressHasContent(out.billing_address as Record<string, string>)
-  const needShip = !addressHasContent(out.shipping_address as Record<string, string>)
-  const needPan = !String(out.customer_pan || '').trim()
-  const needGstin = !String(out.customer_gstin || '').trim()
-  if (!needBill && !needShip && !needPan && !needGstin) return applyInvoiceShippingAddressFallback(out)
   try {
-    const c = await loadCustomer(customerId)
-    if (needGstin && c.gstin) out.customer_gstin = c.gstin
-    if (needPan) {
-      out.customer_pan =
-        String(c.pan_number || '').trim().toUpperCase()
-        || panFromGstin(String(c.gstin || out.customer_gstin || ''))
-    }
-    if (needBill) {
-      const bill = pickCustomerBillingFromMaster(c)
-      if (bill) out.billing_address = bill
-    }
-    if (needShip) {
-      const ships = c.shipping_addresses
-      if (Array.isArray(ships) && ships.length > 0) {
-        const idx = c.default_address_index ?? 0
-        const picked = normalizeInvoiceBillingAddress(ships[idx] ?? ships[0])
-        if (picked) out.shipping_address = picked
-      }
-    }
+    const customer = await loadCustomer(customerId)
+    out = applyCustomerBillShip(out, customer)
   } catch {
     /* customer master optional */
   }
-  return applyInvoiceShippingAddressFallback(out)
+  return out
 }
 
 function resolveVendorSlugForBranding(invOrSlug?: InvData | string | null): string | null {
@@ -1595,10 +1759,13 @@ function vendorHeaderMetaCentered(inv: InvData, settings: InvoiceSettings, addr:
       `<div class="inv-vendor-address" style="font-size:10px;color:${metaColor};margin-top:4px;line-height:1.5;text-align:center">${addr}</div>`,
     )
   }
-  const taxRow: string[] = []
-  if ((settings.show_vendor_phone ?? false) && inv.vendor_phone) {
-    taxRow.push(`<span class="inv-vendor-phone" style="white-space:nowrap">Mobile: ${inv.vendor_phone}</span>`)
+  const vendorPhone = String(inv.vendor_phone || '').trim()
+  if ((settings.show_vendor_phone ?? false) && vendorPhone) {
+    parts.push(
+      `<div class="inv-vendor-phone" style="font-size:10px;color:${metaColor};margin-top:2px;text-align:center">Mobile: ${vendorPhone}</div>`,
+    )
   }
+  const taxRow: string[] = []
   if (settings.show_gstin && inv.vendor_gstin) {
     taxRow.push(`<span class="inv-vendor-gstin" style="white-space:nowrap">GSTIN: ${inv.vendor_gstin}</span>`)
   }
@@ -2719,7 +2886,7 @@ function layoutCss(settings: InvoiceSettings): string {
 
 function pageCss(paperSize: PaperSize): string {
   const p = PAPER_SIZES.find(s => s.id === paperSize) || PAPER_SIZES[0]
-  const margin = paperSize === 'A4' ? '10mm' : '3mm'
+  const margin = paperSize === 'A4' ? '6mm' : '3mm'
   return `@page { size: ${p.cssSize}; margin: ${margin}; }`
 }
 
@@ -2740,7 +2907,8 @@ function documentPageShellCss(paperSize: PaperSize): string {
     .page{width:${screenW};max-width:${screenW};min-width:0;margin:0 auto;overflow:visible;border-radius:0;box-shadow:none;background:#fff;box-sizing:border-box;text-align:left}
   }
   @media print{
-    .page{width:100%;max-width:100%;min-width:0;margin:0;overflow:visible}
+    .page{width:100%;max-width:100%;min-width:0;min-height:0!important;height:auto!important;margin:0;overflow:visible;page-break-after:auto}
+    .inv-doc-legal-footer{break-before:avoid;page-break-before:avoid;break-inside:auto;page-break-inside:auto}
   }
   .inv-vendor-identity:not(.inv-vendor-header-meta){text-align:left;align-items:flex-start}
   .inv-vendor-header-meta{text-align:center;align-items:center}
@@ -4282,9 +4450,14 @@ export async function buildInvoiceDocumentHtml(
   opts: BuildInvoiceDocumentOpts = {},
 ): Promise<string> {
   const embedMedia = opts.embedMedia !== false
-  let docInv = opts.loadCustomer && embedMedia
+  const storeId = String(inv.store_id || useVendorStore.getState().selectedStore?.id || '').trim()
+  const storePromise = storeId ? loadInvoiceStore(storeId) : Promise.resolve(null)
+  let docInv = opts.loadCustomer
     ? await enrichInvoiceFromCustomerMaster(inv, opts.loadCustomer)
     : enrichInvoiceForDocumentRender({ ...inv })
+  const store = await storePromise
+  if (store) docInv = mergeStoreContact(docInv, store)
+  docInv = stripAdminContactFromCustomerBlocks(docInv)
   let s: InvoiceSettings = applyInvoiceDisplayFlagsFromData(settings, docInv)
   docInv = enrichInvoiceDocumentFields(docInv, s)
   s = applyInvoiceDisplayFlagsFromData(settings, docInv)
