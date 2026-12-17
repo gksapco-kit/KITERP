@@ -803,20 +803,30 @@ function textLineRuns(
   return runs
 }
 
-function imageDataUrl(img: HTMLImageElement): string | null {
+/**
+ * Draw the bitmap onto white. Signature PNGs are mostly transparent ink, and the
+ * PDF writer turns that alpha into a broken scribble. A flat image keeps the strokes.
+ */
+function rasterizeImage(img: HTMLImageElement, kind: 'signature' | 'qr' | 'other'): string | null {
   const src = img.currentSrc || img.src
-  if (src.startsWith('data:image/')) return src
-  if (!img.naturalWidth || !img.naturalHeight) return null
+  const nw = img.naturalWidth
+  const nh = img.naturalHeight
+  if (!nw || !nh) return src.startsWith('data:image/') ? src : null
   try {
     const canvas = img.ownerDocument.createElement('canvas')
-    canvas.width = img.naturalWidth
-    canvas.height = img.naturalHeight
+    const maxEdge = kind === 'qr' ? 512 : 1400
+    const scale = Math.min(1, maxEdge / Math.max(nw, nh))
+    canvas.width = Math.max(1, Math.round(nw * scale))
+    canvas.height = Math.max(1, Math.round(nh * scale))
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
-    ctx.drawImage(img, 0, 0)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    if (kind === 'signature') return canvas.toDataURL('image/jpeg', 0.92)
     return canvas.toDataURL('image/png')
   } catch {
-    return null
+    return src.startsWith('data:image/') ? src : null
   }
 }
 
@@ -883,20 +893,45 @@ async function buildSelectablePdfBlob(
   }
 
   const paintImage = (img: HTMLImageElement) => {
-    const data = imageDataUrl(img)
+    const kind = img.classList.contains('inv-doc-signature')
+      ? 'signature'
+      : img.classList.contains('inv-doc-qr')
+        ? 'qr'
+        : 'other'
+    const data = rasterizeImage(img, kind)
     const rect = img.getBoundingClientRect()
-    if (!data || rect.width < 1 || rect.height < 1) return
-    const topPx = usePage(rect.top - origin.top)
+    const wrap = kind === 'signature'
+      ? img.closest('.inv-doc-signature-wrap') as HTMLElement | null
+      : null
+    const box = rect.width >= 1 && rect.height >= 1 ? rect : wrap?.getBoundingClientRect()
+    if (!data || !box || box.width < 1) return
+    const topPx = usePage(box.top - origin.top)
+    let x = (box.left - origin.left) * PX_TO_PT
+    let y = topPx * PX_TO_PT
+    let w = Math.max(box.width, 1) * PX_TO_PT
+    let h = Math.max(box.height, 1) * PX_TO_PT
+    const nw = img.naturalWidth
+    const nh = img.naturalHeight
+    if (nw > 0 && nh > 0) {
+      const aspect = nw / nh
+      let fittedW = w
+      let fittedH = h
+      if (h > 0 && w / h > aspect) fittedW = h * aspect
+      else if (w > 0) fittedH = w / aspect
+      if (kind === 'signature' && (fittedH < 18 || fittedW < 36)) {
+        const maxW = 220 * PX_TO_PT
+        const maxH = 88 * PX_TO_PT
+        fittedH = Math.min(maxH, maxW / aspect)
+        fittedW = fittedH * aspect
+      }
+      x += Math.max(0, (w - fittedW) / 2)
+      y += Math.max(0, (h - fittedH) / 2)
+      w = fittedW
+      h = fittedH
+    }
     const format = data.includes('image/jpeg') || data.includes('image/jpg') ? 'JPEG' : 'PNG'
     try {
-      pdf.addImage(
-        data,
-        format,
-        (rect.left - origin.left) * PX_TO_PT,
-        topPx * PX_TO_PT,
-        rect.width * PX_TO_PT,
-        rect.height * PX_TO_PT,
-      )
+      pdf.addImage(data, format, x, y, w, h)
     } catch {
       /* skip an image the PDF engine cannot embed */
     }
