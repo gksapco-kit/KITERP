@@ -728,6 +728,7 @@ import {
   normalizeStorageImageUrl,
   openPrintWindow,
   downloadAsPdf,
+  downloadAsEditableWord,
   generatePdfBlob,
   loadHtml2Pdf,
   preloadPdfEngine,
@@ -825,16 +826,16 @@ function referenceGstMetaBarHtml(inv: InvData, settings: InvoiceSettings): strin
       `<span><span style="color:#4b5563">F.Y.:</span> <strong>${inv.financial_year}</strong></span>`,
     )
   }
+  const bookingRef = String(inv.booking_number || '').trim()
   const poRef = invoicePoOrOrderRef(inv)
-  if ((settings.show_order_number ?? true) && poRef) {
+  if ((settings.show_order_number ?? true) && poRef && !hideOrderRefForBooking(settings, bookingRef)) {
     parts.push(
       `<span><span style="color:#4b5563">${orderRefMetaLabel(settings)}:</span> <strong style="font-family:monospace;color:#111">${poRef}</strong></span>`,
     )
   }
-  const bookingRef = String(inv.booking_number || '').trim()
   if ((settings.show_booking_number ?? true) && bookingRef) {
     parts.push(
-      `<span><span style="color:#4b5563">Booking / Ref.:</span> <strong style="font-family:monospace;color:#111">${bookingRef}</strong></span>`,
+      `<span><span style="color:#4b5563">Booking No.:</span> <strong style="font-family:monospace;color:#111">${bookingRef}</strong></span>`,
     )
   }
   return `<div class="inv-gst-meta-bar" style="display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;font-size:11px;margin-bottom:14px;padding:10px 14px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:8px">${parts.join('')}</div>`
@@ -917,6 +918,13 @@ function orderRefMetaLabel(settings: InvoiceSettings): string {
   return custom || 'PO No.'
 }
 
+/** A booking invoice should show Booking No., not the product-order "PO No." row. */
+function hideOrderRefForBooking(settings: InvoiceSettings, bookingRef: string): boolean {
+  if (!bookingRef) return false
+  const custom = String(settings.order_number_label || '').trim()
+  return !custom || custom === 'PO No.'
+}
+
 /** Left meta panel rows: invoice no, date, due date, F.Y., PO / order ref (classic-style box). */
 function classicMetaDetailBoxHtml(inv: InvData, settings: InvoiceSettings): string {
   const rows: string[] = []
@@ -940,11 +948,18 @@ function classicMetaDetailBoxHtml(inv: InvData, settings: InvoiceSettings): stri
         <span>${inv.financial_year}</span>
       </div>`)
   }
+  const bookingRef = String(inv.booking_number || '').trim()
   const poRef = invoicePoOrOrderRef(inv)
-  if ((settings.show_order_number ?? true) && poRef) {
+  if ((settings.show_order_number ?? true) && poRef && !hideOrderRefForBooking(settings, bookingRef)) {
     rows.push(`<div style="display:flex;justify-content:space-between">
         <span style="color:#6b7280;font-size:11px">${orderRefMetaLabel(settings)}</span>
         <span style="font-family:monospace;font-weight:600">${poRef}</span>
+      </div>`)
+  }
+  if ((settings.show_booking_number ?? true) && bookingRef) {
+    rows.push(`<div style="display:flex;justify-content:space-between">
+        <span style="color:#6b7280;font-size:11px">Booking No.</span>
+        <span style="font-family:monospace;font-weight:600">${bookingRef}</span>
       </div>`)
   }
   return rows.join('')
@@ -4698,6 +4713,26 @@ export async function downloadInvoiceWithTemplate(
   const html = invoiceDocumentHtmlForExport(rawHtml, s.paper_size)
   const filename = invoicePdfFilename(inv)
   await downloadAsPdf(html, filename, { ...invoicePdfExportOpts(s, html), html2pdf })
+}
+
+/** Word file of the same invoice, with normal text that can be edited in Word. */
+export async function downloadInvoiceAsWord(
+  inv: InvData,
+  settings: Partial<InvoiceSettings>,
+  _backendApiBase = '',
+  opts: DownloadInvoiceOpts = {},
+): Promise<void> {
+  const s = { ...DEFAULT_INVOICE_SETTINGS, ...settings }
+  const prebuilt = opts.prebuiltRawHtml?.trim()
+  const canUsePrebuilt = Boolean(prebuilt && !documentHtmlNeedsMediaEmbed(prebuilt))
+  const buildOpts = canUsePrebuilt ? opts : { ...opts, prebuiltRawHtml: undefined }
+  let html = canUsePrebuilt && prebuilt
+    ? prebuilt
+    : await buildInvoiceDocumentHtml(inv, s, _backendApiBase, buildOpts)
+  if (documentHtmlNeedsMediaEmbed(html)) {
+    html = await buildInvoiceDocumentHtml(inv, s, _backendApiBase, { ...buildOpts, prebuiltRawHtml: undefined })
+  }
+  downloadAsEditableWord(invoiceDocumentHtmlForExport(html, s.paper_size), invoicePdfFilename(inv))
 }
 
 /** Instant download when a warmed PDF blob matches the current preview HTML. */

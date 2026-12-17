@@ -12,6 +12,7 @@ import { UpiPaymentPanel } from "@/checkout/components/UpiPaymentPanel";
 import { Confetti } from "@/checkout/components/Confetti";
 import { CheckoutHeader, CheckoutFooter } from "@/checkout/components/Header";
 import { fulfillPendingCheckoutIntent } from "@/lib/fulfillCheckoutIntent";
+import { isBookingDocument } from "@/checkout/checkoutDocumentCopy";
 import type { ManualUpiConfig } from "@/checkout/config";
 
 function manualUpiFromStoreInfo(storeInfo: unknown): ManualUpiConfig | null {
@@ -128,6 +129,7 @@ export default function UpiPaymentProofPage() {
     );
   }
 
+  const booking = isBookingDocument(order);
   const proofSubmitted = order.payment_proof?.status === "submitted";
 
   if (done || proofSubmitted || order.payment_status === "paid") {
@@ -139,9 +141,11 @@ export default function UpiPaymentProofPage() {
           <div className="mx-auto flex h-16 w-16 animate-bounce items-center justify-center rounded-full bg-green-100">
             <CheckCircle2 className="h-10 w-10 text-green-600" />
           </div>
-          <h1 className="mt-4 text-2xl font-semibold">Thank you for placing your order!</h1>
+          <h1 className="mt-4 text-2xl font-semibold">
+            {booking ? "Thank you for confirming your booking!" : "Thank you for placing your order!"}
+          </h1>
           <p className="mt-2 text-sm text-gray-600">
-            Your order <strong>{order.order_number}</strong> has been received.
+            Your {booking ? "booking" : "order"} <strong>{order.order_number}</strong> has been received.
           </p>
           {customerEmail ? (
             <p className="mt-2 flex items-center justify-center gap-1.5 text-sm text-gray-600">
@@ -154,22 +158,24 @@ export default function UpiPaymentProofPage() {
             </p>
           )}
           <p className="mt-3 text-sm text-gray-500">
-            The store will verify your payment and confirm your order.
+            {booking
+              ? "The clinic will verify your payment and confirm your booking."
+              : "The store will verify your payment and confirm your order."}
           </p>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
             <button
               type="button"
               className="ck-btn-primary"
-              onClick={() => navigate(storePath("/products"))}
+              onClick={() => navigate(booking ? storePath("/") : storePath("/products"))}
             >
-              Continue shopping
+              {booking ? "Back to home" : "Continue shopping"}
             </button>
             <button
               type="button"
               className="ck-btn-secondary"
               onClick={() => navigate(storePath(`/order/${orderId}/status`))}
             >
-              View order status
+              {booking ? "View booking" : "View order status"}
             </button>
           </div>
         </main>
@@ -184,7 +190,7 @@ export default function UpiPaymentProofPage() {
       <main className="mx-auto max-w-xl px-3 py-8 sm:px-4 sm:py-10">
         <h1 className="text-2xl font-semibold">Complete UPI payment</h1>
         <p className="ck-text-muted mt-1 text-sm">
-          Order <strong>{order.order_number}</strong> · Pay{" "}
+          {booking ? "Booking" : "Order"} <strong>{order.order_number}</strong> · Pay{" "}
           <strong>₹{Number(order.total).toFixed(2)}</strong>
         </p>
 

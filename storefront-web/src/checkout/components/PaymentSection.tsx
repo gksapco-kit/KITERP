@@ -7,6 +7,7 @@ import {
   CodPaymentForm,
 } from "./ProviderPaymentForms";
 import { UpiPaymentPanel } from "./UpiPaymentPanel";
+import { checkoutDocumentKind, payLaterCopy, type CheckoutDocumentKind } from "../checkoutDocumentCopy";
 
 const HOSTED_GATEWAYS = new Set(["razorpay", "stripe", "square", "paypal", "payu"]);
 
@@ -14,6 +15,7 @@ type Props = {
   onChange?: (selection: PaymentSelection) => void;
   value?: PaymentSelection;
   total?: Money;
+  documentKind?: CheckoutDocumentKind | string | null;
 };
 
 function PaymentMethodsSkeleton() {
@@ -29,7 +31,8 @@ function PaymentMethodsSkeleton() {
   );
 }
 
-export function PaymentSection({ onChange, value, total }: Props) {
+export function PaymentSection({ onChange, value, total, documentKind }: Props) {
+  const documentCopy = payLaterCopy(checkoutDocumentKind(documentKind));
   const {
     paymentMode,
     enabledProviders,
@@ -284,8 +287,7 @@ function PaymentTabs({
         )}
         {tab === "bnpl" && (
           <p className="ck-border ck-radius-md ck-text-muted p-3 text-sm">
-            Place your order now and pay later. No payment is required at checkout.
-            The store will review and confirm your order before it is fulfilled.
+            {documentCopy}
           </p>
         )}
       </div>

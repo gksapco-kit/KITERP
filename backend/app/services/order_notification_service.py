@@ -595,13 +595,14 @@ def _log_customer_sms_twilio_hint(masked: str, *, code: Optional[int] = None, me
         )
 
 
-def _customer_order_sms_body(store_name: str, order_number: str, total: float) -> str:
+def _customer_order_sms_body(store_name: str, order_number: str, total: float, *, booking: bool = False) -> str:
     """Short GSM-7 body for Twilio trial (error 30044 if too long / too many segments)."""
     name = (store_name or "Store").strip()
     if len(name) > 22:
         name = name[:22].rstrip() + "."
+    noun = "Booking" if booking else "Order"
     return (
-        f"Order #{order_number} confirmed at {name}. "
+        f"{noun} #{order_number} confirmed at {name}. "
         f"{_compact_sms_amount(total)}. See your account for details."
     )
 
@@ -643,6 +644,8 @@ def _customer_order_whatsapp_body(
     order_number: str,
     total: float,
     customer_name: str,
+    *,
+    booking: bool = False,
 ) -> str:
     name = (store_name or "Store").strip()
     if len(name) > 28:
@@ -650,6 +653,14 @@ def _customer_order_whatsapp_body(
     greet = (customer_name or "there").strip()
     if len(greet) > 24:
         greet = greet[:24].rstrip() + "."
+    if booking:
+        return (
+            f"Booking confirmed\n"
+            f"Hi {greet}, your booking at {name} is confirmed.\n"
+            f"Booking: #{order_number}\n"
+            f"{_compact_sms_amount(total)}\n"
+            f"Check your account for booking updates."
+        )
     return (
         f"Order confirmed\n"
         f"Hi {greet}, thank you for shopping at {name}.\n"
@@ -740,6 +751,7 @@ def _order_context(
         "vendor_url": _vendor_dashboard_order_url(vendor, order.id),
         "payment_note": _payment_status_note(order),
         "message_config": message_config,
+        "is_booking": getattr(order, "source", None) == "booking",
     }
 
 
@@ -1068,15 +1080,28 @@ async def _send_order_emails(
                 )
                 text = rendered
             else:
-                subject = f"Order #{order_number} confirmed — {store_name}"
+                is_booking = bool(ctx.get("is_booking"))
+                doc_word = "Booking" if is_booking else "Order"
+                subject = f"{doc_word} #{order_number} confirmed — {store_name}"
+                if is_booking:
+                    intro = (
+                        f"Thank you. Your booking at <strong>{html.escape(store_name)}</strong> "
+                        f"has been received. The clinic will review it and confirm your visit."
+                    )
+                    text_intro = f"Your booking #{order_number} at {store_name} has been received."
+                else:
+                    intro = (
+                        f"Thank you for your order at <strong>{html.escape(store_name)}</strong>. "
+                        f"We have received it and will keep you updated."
+                    )
+                    text_intro = f"Your order #{order_number} at {store_name} has been placed."
                 body = (
                     f"<p style='margin:0 0 12px; font-size:14px; color:#4b5563;'>"
                     f"Hi {html.escape(greet_name)},</p>"
                     f"<p style='margin:0 0 12px; font-size:14px; color:#4b5563;'>"
-                    f"Thank you for your order at <strong>{html.escape(store_name)}</strong>. "
-                    f"We have received it and will keep you updated.</p>"
+                    f"{intro}</p>"
                     f"<p style='margin:0 0 8px; font-size:14px; color:#111827;'>"
-                    f"<strong>Order:</strong> #{html.escape(order_number)}<br>"
+                    f"<strong>{doc_word}:</strong> #{html.escape(order_number)}<br>"
                     f"<strong>Status:</strong> {html.escape(status_label)}<br>"
                     f"<strong>Total:</strong> ₹{total:,.2f}<br>"
                     f"<strong>{html.escape(ctx['payment_note'])}</strong></p>"
@@ -1084,16 +1109,16 @@ async def _send_order_emails(
                 )
                 text = (
                     f"Hi {greet_name},\n\n"
-                    f"Your order #{order_number} at {store_name} has been placed.\n"
+                    f"{text_intro}\n"
                     f"Total: ₹{total:,.2f}\n"
                     f"Status: {status_label}\n"
                     f"{ctx['payment_note']}\n"
                 )
             html_doc = _email_layout(
                 brand=store_name,
-                title="Order confirmation",
+                title="Booking confirmation" if ctx.get("is_booking") else "Order confirmation",
                 body_html=body,
-                cta_label="Track your order",
+                cta_label="View your booking" if ctx.get("is_booking") else "Track your order",
                 cta_href=ctx["track_url"],
             )
             try:
@@ -1183,7 +1208,9 @@ async def _send_order_sms(
             custom = _render_customer_template_message(
                 message_config, "new_orders", "sms", ctx, customer_name=greet,
             )
-            default_sms = _customer_order_sms_body(store_name, order_number, total)
+            default_sms = _customer_order_sms_body(
+                store_name, order_number, total, booking=bool(ctx.get("is_booking")),
+            )
             body = (
                 _prepare_order_sms_body(custom[1], fallback=default_sms)
                 if custom
@@ -1268,7 +1295,9 @@ async def _send_order_whatsapp(
             custom = _render_customer_template_message(
                 message_config, "new_orders", "whatsapp", ctx, customer_name=greet,
             )
-            body = custom[1] if custom else _customer_order_whatsapp_body(store_name, order_number, total, greet)
+            body = custom[1] if custom else _customer_order_whatsapp_body(
+                store_name, order_number, total, greet, booking=bool(ctx.get("is_booking")),
+            )
             outcome = await _send_whatsapp_message(
                 db,
                 vendor_id=vendor.id,

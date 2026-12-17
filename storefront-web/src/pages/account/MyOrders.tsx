@@ -8,6 +8,7 @@ import { useVendor } from '@/contexts/VendorContext'
 import { TableToolbar } from '@/components/table/TableToolbar'
 import { processRows, type SortDir } from '@/lib/tableList'
 import type { Order } from '@/types'
+import { isBookingDocument } from '@/checkout/checkoutDocumentCopy'
 import { TableSkeleton, EmptyOrders } from '@/kit/states/StateScreens'
 
 const statusConfig: Record<string, { bg: string; text: string; dot: string }> = {
@@ -109,7 +110,7 @@ export default function MyOrders() {
                 <div className="bg-gray-50 px-4 sm:px-5 py-3 border-b flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-sm">
                   <div className="flex flex-col gap-2 sm:flex-row sm:gap-6 sm:flex-wrap">
                     <div>
-                      <span className="text-gray-500">Order placed: </span>
+                      <span className="text-gray-500">{isBookingDocument(order) ? 'Booked: ' : 'Order placed: '}</span>
                       <span className="font-medium">{formatDate(order.created_at)}</span>
                     </div>
                     <div>

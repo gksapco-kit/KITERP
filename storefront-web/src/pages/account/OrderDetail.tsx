@@ -14,6 +14,7 @@ import { ChevronRight, Loader2, Package, Truck, CheckCircle, Clock, XCircle, Sho
 import { useVendor } from '@/contexts/VendorContext'
 import { toast } from 'sonner'
 import { extractApiError } from '@/lib/errorMessages'
+import { isBookingDocument } from '@/checkout/checkoutDocumentCopy'
 
 const MAX_ORDER_MEDIA = 10
 
@@ -61,7 +62,7 @@ function downloadInvoice(invoice: Record<string, unknown>, order: { order_number
   <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px">
     <div>
       <h1>TAX INVOICE</h1>
-      <div class="meta">Invoice # <strong>${invoice.invoice_number}</strong> &nbsp;|&nbsp; ${order.booking_number ? `Booking # <strong>${order.booking_number}</strong> &nbsp;|&nbsp; ` : ''}Order # <strong>${order.order_number}</strong></div>
+      <div class="meta">Invoice # <strong>${invoice.invoice_number}</strong> &nbsp;|&nbsp; ${order.booking_number ? `Booking # <strong>${order.booking_number}</strong>` : `Order # <strong>${order.order_number}</strong>`}</div>
       <div class="meta">Date: ${new Date(order.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
     </div>
     <span class="badge">${String(invoice.status || 'issued').toUpperCase()}</span>
@@ -161,7 +162,7 @@ export default function OrderDetail() {
     )
   }
 
-  const isBooking = order.source === 'booking'
+  const isBooking = isBookingDocument(order)
   const isQuote = order.source === 'quote'
   const currentStep = isBooking
     ? bookingStatusSteps.indexOf(order.status)
@@ -203,7 +204,7 @@ export default function OrderDetail() {
                   <span className="inline-flex px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-medium">Quote</span>
                 )}
               </div>
-              <p className="text-sm text-gray-500 mt-0.5">Placed on {formatDate(order.created_at)}</p>
+              <p className="text-sm text-gray-500 mt-0.5">{isBooking ? 'Booked on' : 'Placed on'} {formatDate(order.created_at)}</p>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center w-full sm:w-auto">
               {invoice && (
@@ -533,7 +534,7 @@ export default function OrderDetail() {
       {/* Order Timeline / Status History */}
       {order.status_history && order.status_history.length > 0 && (
         <div className="bg-white rounded-xl border p-5">
-          <h3 className="font-bold text-sm mb-4 flex items-center gap-2"><Clock className="w-4 h-4" /> Order Timeline</h3>
+          <h3 className="font-bold text-sm mb-4 flex items-center gap-2"><Clock className="w-4 h-4" /> {isBooking ? 'Booking timeline' : 'Order timeline'}</h3>
           <div className="relative pl-6 space-y-4">
             <div className="absolute left-[9px] top-1 bottom-1 w-0.5 bg-gray-200" />
             {order.status_history.map((h) => (

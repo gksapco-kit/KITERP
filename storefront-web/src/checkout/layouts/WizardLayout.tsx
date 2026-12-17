@@ -9,6 +9,7 @@ import { OrderSummary } from "../components/OrderSummary";
 import { CheckoutActions, CheckoutState } from "../hooks/useCheckoutDemo";
 import { useCheckoutConfig, formatMoney } from "../config";
 import { PlaceOrderBar } from "./TwoColumnLayout";
+import { checkoutDocumentKind } from "../checkoutDocumentCopy";
 
 export function WizardLayout({ state, actions }: { state: CheckoutState; actions: CheckoutActions }) {
   const { showSavedAddresses, showShippingMethods, locale } = useCheckoutConfig();
@@ -27,6 +28,7 @@ export function WizardLayout({ state, actions }: { state: CheckoutState; actions
   const idx = Math.max(0, steps.indexOf(step));
   const hasSaved = showSavedAddresses && (state.customer.savedAddresses?.length ?? 0) > 0;
   const selectedShippingLabel = state.shippingMethods.find((m) => m.id === state.shippingMethodId)?.label;
+  const documentKind = checkoutDocumentKind(state.checkoutIntentKind);
 
   // If shipping step was removed while on it, jump to Payment
   const activeStep = steps.includes(step) ? step : "Payment";
@@ -87,13 +89,13 @@ export function WizardLayout({ state, actions }: { state: CheckoutState; actions
                 title="Payment"
                 onBack={() => setStep(showShippingStep ? "Shipping" : "Information")}
               />
-              <PaymentSection onChange={actions.setPayment} value={state.payment} total={state.cart.total} />
+              <PaymentSection onChange={actions.setPayment} value={state.payment} total={state.cart.total} documentKind={documentKind} />
             </div>
           )}
 
           {activeStep === "Review" && (
             <div className="space-y-5">
-              <Header title="Review your order" onBack={() => setStep("Payment")} />
+              <Header title={documentKind === "booking" ? "Review your booking" : documentKind === "subscription" ? "Review your subscription" : "Review your order"} onBack={() => setStep("Payment")} />
               <ReviewBlock label="Contact" value={state.customer.email ?? "—"} onEdit={() => setStep("Information")} />
               {requiresShipping && (
                 <ReviewBlock
@@ -146,6 +148,7 @@ export function WizardLayout({ state, actions }: { state: CheckoutState; actions
           cart={state.cart}
           selectedShippingLabel={requiresShipping ? selectedShippingLabel : undefined}
           showShipping={requiresShipping}
+          documentKind={documentKind}
           collapsibleOnMobile
           onApplyCoupon={actions.applyCoupon}
           onRemoveCoupon={actions.removeCoupon}

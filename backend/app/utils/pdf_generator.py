@@ -488,9 +488,11 @@ def _generate_styled_pdf(invoice, s: dict, images: Dict[str, bytes], vendor: dic
             row("Valid until" if is_quote else "Due date", _fmt_date(_attr(invoice, "due_date")))
         if _flag(s, "show_financial_year"):
             row("F.Y.", _attr(invoice, "financial_year"))
+        booking_no = _attr(invoice, "booking_number")
         if _flag(s, "show_booking_number"):
-            row("Booking ref", _attr(invoice, "booking_number"))
-        row("Order ref", _attr(invoice, "order_number"))
+            row("Booking no.", booking_no)
+        if not booking_no:
+            row("Order ref", _attr(invoice, "order_number"))
         for extra_field in _attr(invoice, "extra_fields", []) or []:
             if not isinstance(extra_field, dict) or extra_field.get("type") == "image":
                 continue

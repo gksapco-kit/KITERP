@@ -1,7 +1,7 @@
 import { Link, useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Mail, MapPin, Package, X } from "lucide-react";
+import { CheckCircle2, Mail, MapPin, Package, CalendarDays, X } from "lucide-react";
 import { CheckoutHeader, CheckoutFooter } from "../components/Header";
 import { Confetti } from "../components/Confetti";
 import { OrderConfirmationLoading } from "../components/OrderConfirmationLoading";
@@ -13,6 +13,7 @@ import { useOrder, useCart, resetCartAfterOrder } from "@/hooks/useStore";
 import { useVendor } from "@/contexts/VendorContext";
 import type { CartItem } from "../types";
 import type { Order } from "@/types";
+import { isBookingDocument } from "../checkoutDocumentCopy";
 
 export default function OrderConfirmationPage() {
   return (
@@ -48,6 +49,7 @@ function Inner() {
   }
 
   const resolvedId = order?.id ?? orderId ?? "";
+  const booking = isBookingDocument(order);
   const lineItems = order ? mapOrderItems(order) : [];
   const shipping = order?.shipping_address ?? {};
   const customerName = String(shipping.full_name ?? shipping.name ?? "there");
@@ -58,6 +60,7 @@ function Inner() {
       <Confetti />
       {showConfirmPopup ? (
         <OrderConfirmedPopup
+          booking={booking}
           orderNumber={order?.order_number ?? resolvedId}
           customerName={customerName}
           trackTo={resolvedId ? storePath(`/order/${resolvedId}/status`) : null}
@@ -76,14 +79,18 @@ function Inner() {
           >
             <CheckCircle2 size={28} />
           </div>
-          <h1 className="text-2xl font-semibold md:text-3xl">Thank you for placing your order, {customerName}!</h1>
+          <h1 className="text-2xl font-semibold md:text-3xl">
+            {booking ? `Thank you for confirming your booking, ${customerName}!` : `Thank you for placing your order, ${customerName}!`}
+          </h1>
           <p className="ck-text-muted mt-1 text-sm">
-            Your order{" "}
-            <span className="font-medium">{order?.order_number ?? resolvedId}</span> has been placed.
+            Your {booking ? "booking" : "order"}{" "}
+            <span className="font-medium">{order?.order_number ?? resolvedId}</span> has been {booking ? "received" : "placed"}.
           </p>
           {order?.payment_method === "pay_later" ? (
             <p className="ck-text-muted mt-1 text-sm">
-              You chose Pay later — the store will review and confirm your order shortly. No payment is due now.
+              {booking
+                ? "You chose Pay later — the clinic will review and confirm your booking shortly. No payment is due now."
+                : "You chose Pay later — the store will review and confirm your order shortly. No payment is due now."}
             </p>
           ) : customerEmail ? (
             <p className="ck-text-muted mt-1 text-sm">A confirmation email is on its way to {customerEmail}.</p>
@@ -96,23 +103,35 @@ function Inner() {
             {order?.payment_method === "pay_later" ? (
               <NextStep
                 icon={<Mail size={16} />}
-                title="Store review"
-                body="The store will check your order and confirm it. You'll be notified once it's approved."
+                title={booking ? "Clinic review" : "Store review"}
+                body={booking
+                  ? "The clinic will check your booking and confirm it. You'll be notified once it's approved."
+                  : "The store will check your order and confirm it. You'll be notified once it's approved."}
               />
             ) : (
-              <NextStep icon={<Mail size={16} />} title="Order confirmation" body="You'll receive a confirmation email shortly." />
+              <NextStep
+                icon={<Mail size={16} />}
+                title={booking ? "Booking confirmation" : "Order confirmation"}
+                body="You'll receive a confirmation email shortly."
+              />
             )}
-            <NextStep icon={<Package size={16} />} title="Packing & shipping" body="We'll notify you when your order ships." />
-            <NextStep icon={<MapPin size={16} />} title="Delivery" body="Track your package any time from the order status page." />
+            {booking ? (
+              <NextStep icon={<CalendarDays size={16} />} title="Your visit" body="The clinic has your booking. Please arrive at the scheduled time." />
+            ) : (
+              <>
+                <NextStep icon={<Package size={16} />} title="Packing & shipping" body="We'll notify you when your order ships." />
+                <NextStep icon={<MapPin size={16} />} title="Delivery" body="Track your package any time from the order status page." />
+              </>
+            )}
           </ul>
         </div>
 
         {order ? (
           <>
             <div className="ck-surface ck-border ck-radius-md mb-4 p-4 md:p-6">
-              <h2 className="mb-3 text-base font-semibold">Order details</h2>
+              <h2 className="mb-3 text-base font-semibold">{booking ? "Booking details" : "Order details"}</h2>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Block label="Shipping to">
+                <Block label={booking ? "Billing address" : "Shipping to"}>
                   {formatAddress(shipping)}
                 </Block>
                 <Block label="Payment">
@@ -145,15 +164,15 @@ function Inner() {
               className="ck-btn-primary no-underline"
               style={{ width: "auto", padding: "12px 24px", textAlign: "center" }}
             >
-              Track your order
+              {booking ? "View booking" : "Track your order"}
             </Link>
           ) : null}
           <Link
-            to={storePath("/products")}
+            to={booking ? storePath("/") : storePath("/products")}
             className="ck-btn-secondary no-underline"
             style={{ textAlign: "center" }}
           >
-            Continue shopping
+            {booking ? "Back to home" : "Continue shopping"}
           </Link>
         </div>
       </main>
@@ -163,11 +182,13 @@ function Inner() {
 }
 
 function OrderConfirmedPopup({
+  booking,
   orderNumber,
   customerName,
   trackTo,
   onClose,
 }: {
+  booking: boolean;
   orderNumber: string;
   customerName: string;
   trackTo: string | null;
@@ -208,11 +229,11 @@ function OrderConfirmedPopup({
           <CheckCircle2 size={32} />
         </div>
         <h2 id="order-confirmed-title" className="text-xl font-semibold">
-          Order confirmed!
+          {booking ? "Booking confirmed!" : "Order confirmed!"}
         </h2>
         <p className="ck-text-muted mt-2 text-sm">
-          Thanks{customerName && customerName !== "there" ? `, ${customerName}` : ""}! Your order{" "}
-          <span className="font-medium">{orderNumber}</span> has been placed successfully.
+          Thanks{customerName && customerName !== "there" ? `, ${customerName}` : ""}! Your {booking ? "booking" : "order"}{" "}
+          <span className="font-medium">{orderNumber}</span> {booking ? "has been confirmed." : "has been placed successfully."}
         </p>
         <div className="mt-6 flex flex-col gap-2">
           {trackTo ? (
@@ -221,11 +242,11 @@ function OrderConfirmedPopup({
               className="ck-btn-primary no-underline"
               style={{ textAlign: "center", padding: "12px 24px" }}
             >
-              Track your order
+              {booking ? "View booking" : "Track your order"}
             </Link>
           ) : null}
           <button type="button" onClick={onClose} className="ck-btn-secondary" style={{ textAlign: "center" }}>
-            View order details
+            {booking ? "View booking details" : "View order details"}
           </button>
         </div>
       </div>

@@ -651,13 +651,20 @@ export function useStoreBridgeCheckout() {
         }
 
         if (isOnlineCheckoutPayment(orderPaymentMethod, effectivePayment)) {
+          const savedNoun = checkoutIntentKind === 'booking'
+            ? 'booking'
+            : checkoutIntentKind === 'subscription'
+              ? 'subscription'
+              : 'order'
+          const savedTitle = savedNoun === 'order' ? 'Order' : savedNoun === 'booking' ? 'Booking' : 'Subscription'
+          const retryLabel = placeOrderLabel
           try {
             if (isHostedCheckoutGateway(orderPaymentMethod)) {
               if (orderPaymentMethod !== 'razorpay') {
                 navigate(storePath(`/order/${orderId}/status`))
                 return {
                   ok: false,
-                  error: `Order created. Complete payment with ${paymentMethod} on your order page — full checkout for this gateway is coming soon.`,
+                  error: `${savedTitle} created. Complete payment with ${paymentMethod} on your page — full checkout for this gateway is coming soon.`,
                   orderId,
                 }
               }
@@ -669,7 +676,7 @@ export function useStoreBridgeCheckout() {
               navigate(storePath(`/order/${orderId}/status`))
               return {
                 ok: false,
-                error: `Order created. Complete payment with ${paymentMethod} on your order page.`,
+                error: `${savedTitle} created. Complete payment with ${paymentMethod} on your page.`,
                 orderId,
               }
             }
@@ -681,7 +688,7 @@ export function useStoreBridgeCheckout() {
             if (cancelled) {
               return {
                 ok: false,
-                error: 'Payment cancelled. Your order was saved — tap Confirm booking & pay again when ready.',
+                error: `Payment cancelled. Your ${savedNoun} was saved — tap ${retryLabel} again when ready.`,
                 orderId,
               }
             }
@@ -690,7 +697,7 @@ export function useStoreBridgeCheckout() {
               ok: false,
               error: extractApiError(
                 payErr,
-                'Your order was created but payment could not be completed. Open your order page to retry.',
+                `Your ${savedNoun} was created but payment could not be completed. Open your ${savedNoun} page to retry.`,
               ),
               orderId,
             }
@@ -700,7 +707,9 @@ export function useStoreBridgeCheckout() {
           navigate(storePath(`/order/${orderId}/status`))
           return {
             ok: false,
-            error: 'Could not open Razorpay checkout. Open your order page to retry payment.',
+            error: checkoutIntentKind === 'booking'
+              ? 'Could not open Razorpay checkout. Open your booking page to retry payment.'
+              : 'Could not open Razorpay checkout. Open your order page to retry payment.',
             orderId,
           }
         } else if (isManualProofPayment(effectivePayment)) {
@@ -728,7 +737,12 @@ export function useStoreBridgeCheckout() {
       } catch (err) {
         return {
           ok: false,
-          error: extractApiError(err, 'Order placement failed. Please check your details and try again.'),
+          error: extractApiError(
+            err,
+            checkoutIntentKind === 'booking'
+              ? 'Booking could not be placed. Please check your details and try again.'
+              : 'Order placement failed. Please check your details and try again.',
+          ),
         }
       } finally {
         if (!leavingForConfirmation) {

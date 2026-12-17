@@ -9,6 +9,7 @@ import { OrderSummary } from "../components/OrderSummary";
 import { useCheckoutConfig } from "../config";
 import { CheckoutActions, CheckoutState } from "../hooks/useCheckoutDemo";
 import { PlaceOrderBar } from "./TwoColumnLayout";
+import { checkoutDocumentKind } from "../checkoutDocumentCopy";
 
 export function AccordionLayout({ state, actions }: { state: CheckoutState; actions: CheckoutActions }) {
   const { showSavedAddresses, showShippingMethods } = useCheckoutConfig();
@@ -19,6 +20,7 @@ export function AccordionLayout({ state, actions }: { state: CheckoutState; acti
   const requiresShipping = state.requiresShipping !== false;
   const showShippingStep = requiresShipping && showShippingMethods && state.shippingMethods.length > 0;
   const paymentStepNo = 1 + (requiresShipping ? 1 : 0) + (showShippingStep ? 1 : 0) + 1;
+  const documentKind = checkoutDocumentKind(state.checkoutIntentKind);
 
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-3 py-6 sm:px-4 md:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(340px,460px)] lg:items-start lg:gap-8">
@@ -93,7 +95,7 @@ export function AccordionLayout({ state, actions }: { state: CheckoutState; acti
           <AccordionItem value="payment">
             <AccordionTrigger>{paymentStepNo}. Payment</AccordionTrigger>
             <AccordionContent>
-              <PaymentSection onChange={actions.setPayment} value={state.payment} total={state.cart.total} />
+              <PaymentSection onChange={actions.setPayment} value={state.payment} total={state.cart.total} documentKind={documentKind} />
             </AccordionContent>
           </AccordionItem>
         </Accordion>
@@ -108,6 +110,7 @@ export function AccordionLayout({ state, actions }: { state: CheckoutState; acti
           cart={state.cart}
           selectedShippingLabel={requiresShipping ? selectedShippingLabel : undefined}
           showShipping={requiresShipping}
+          documentKind={documentKind}
           collapsibleOnMobile
           onApplyCoupon={actions.applyCoupon}
           onRemoveCoupon={actions.removeCoupon}

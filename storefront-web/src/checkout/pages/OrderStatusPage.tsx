@@ -15,6 +15,7 @@ import { payOrderWithRazorpay, verifyRazorpayOrderPayment } from "@/lib/payOrder
 import type { CartItem } from "../types";
 import type { OrderTimelineEvent } from "../types";
 import type { Order } from "@/types";
+import { isBookingDocument } from "../checkoutDocumentCopy";
 
 export default function OrderStatusPage() {
   return (
@@ -95,6 +96,7 @@ function Inner() {
   const lineItems = mapOrderItems(order);
   const shipping = order.shipping_address ?? {};
   const timeline = buildTimeline(order);
+  const booking = isBookingDocument(order);
 
   return (
     <div className="checkout-root min-h-screen" style={checkoutTheme}>
@@ -102,9 +104,9 @@ function Inner() {
       <main className="mx-auto max-w-4xl px-3 py-6 sm:px-4 sm:py-8 md:px-6">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="ck-text-subtle text-xs uppercase tracking-wide">Order</p>
+            <p className="ck-text-subtle text-xs uppercase tracking-wide">{booking ? "Booking" : "Order"}</p>
             <h1 className="text-2xl font-semibold">{order.order_number}</h1>
-            <p className="ck-text-muted text-sm">Placed {new Date(order.created_at).toLocaleString()}</p>
+            <p className="ck-text-muted text-sm">{booking ? "Booked" : "Placed"} {new Date(order.created_at).toLocaleString()}</p>
           </div>
           <span className="ck-badge ck-badge-success">{statusLabel(order.status)}</span>
         </div>
@@ -112,7 +114,7 @@ function Inner() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_320px]">
           <div className="space-y-4">
             <div className="ck-surface ck-border ck-radius-md p-4 md:p-6">
-              <h2 className="mb-5 text-base font-semibold tracking-tight">Tracking</h2>
+              <h2 className="mb-5 text-base font-semibold tracking-tight">{booking ? "Status" : "Tracking"}</h2>
               <Timeline events={timeline} />
               {order.tracking_number ? (
                 <div className="ck-border-t mt-4 flex flex-wrap items-center justify-between gap-2 pt-4 text-sm">
@@ -140,10 +142,10 @@ function Inner() {
           </div>
 
           <aside className="space-y-4">
-            <SidePanel icon={<MapPin size={14} />} title="Delivery address">
+            <SidePanel icon={<MapPin size={14} />} title={booking ? "Billing address" : "Delivery address"}>
               {formatAddressText(shipping)}
             </SidePanel>
-            <SidePanel icon={<Truck size={14} />} title="Order total">
+            <SidePanel icon={<Truck size={14} />} title={booking ? "Booking total" : "Order total"}>
               {formatMoney({ amount: Math.round(order.total * 100), currency: "INR" }, locale)}
             </SidePanel>
             <SidePanel icon={<ClipboardList size={14} />} title="Payment">
@@ -194,15 +196,16 @@ function formatAddressText(shipping: Record<string, string>): string {
 }
 
 function buildTimeline(order: Order): OrderTimelineEvent[] {
+  const booking = isBookingDocument(order);
   if (order.status_history?.length) {
     return order.status_history.map((h) => ({
       status: (h.to_status as OrderTimelineEvent["status"]) || "placed",
-      label: statusLabel(h.to_status),
+      label: h.to_status === "placed" && booking ? "Booking received" : statusLabel(h.to_status),
       occurredAt: h.timestamp,
     }));
   }
   const events: OrderTimelineEvent[] = [
-    { status: "placed", label: "Order placed", occurredAt: order.created_at },
+    { status: "placed", label: booking ? "Booking received" : "Order placed", occurredAt: order.created_at },
   ];
   if (order.confirmed_at) events.push({ status: "paid", label: "Confirmed", occurredAt: order.confirmed_at });
   if (order.shipped_at) events.push({ status: "shipped", label: "Shipped", occurredAt: order.shipped_at });

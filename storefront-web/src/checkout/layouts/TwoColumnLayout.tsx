@@ -10,6 +10,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { CheckoutActions, CheckoutState } from "../hooks/useCheckoutDemo";
 import { Lock, Repeat, CalendarDays } from "lucide-react";
+import { agreementCopy, checkoutDocumentKind, notesLabel, placingLabel } from "../checkoutDocumentCopy";
 
 type Props = { state: CheckoutState; actions: CheckoutActions };
 
@@ -20,6 +21,7 @@ export function TwoColumnLayout({ state, actions }: Props) {
   const selectedShippingLabel = state.shippingMethods.find((m) => m.id === state.shippingMethodId)?.label;
   const isSubscription = state.checkoutIntentKind === "subscription";
   const isBooking = state.checkoutIntentKind === "booking";
+  const documentKind = checkoutDocumentKind(state.checkoutIntentKind);
   const requiresShipping = state.requiresShipping !== false;
   const showShippingStep = requiresShipping && showShippingMethods && state.shippingMethods.length > 0;
   const addressTitle = isSubscription || isBooking ? "Delivery / billing address" : "Shipping address";
@@ -107,14 +109,14 @@ export function TwoColumnLayout({ state, actions }: Props) {
         )}
 
         <Section step={paymentStep} title="Payment" description="All transactions are secure & encrypted.">
-          <PaymentSection onChange={actions.setPayment} value={state.payment} total={state.cart.total} />
+          <PaymentSection onChange={actions.setPayment} value={state.payment} total={state.cart.total} documentKind={documentKind} />
         </Section>
 
         {(showOrderNotes || showGiftMessage) && (
           <Section title="Additional details">
             {showOrderNotes && (
               <label className="mb-3 block">
-                <span className="ck-label">Order notes (optional)</span>
+                <span className="ck-label">{notesLabel(documentKind)}</span>
                 <textarea
                   className="ck-input"
                   style={{ height: 80, padding: 12 }}
@@ -153,6 +155,7 @@ export function TwoColumnLayout({ state, actions }: Props) {
           cart={state.cart}
           selectedShippingLabel={requiresShipping ? selectedShippingLabel : undefined}
           showShipping={requiresShipping}
+          documentKind={documentKind}
           collapsibleOnMobile
           onApplyCoupon={actions.applyCoupon}
           onRemoveCoupon={actions.removeCoupon}
@@ -163,6 +166,7 @@ export function TwoColumnLayout({ state, actions }: Props) {
 }
 
 export function PlaceOrderBar({ state, actions }: Props) {
+  const documentKind = checkoutDocumentKind(state.checkoutIntentKind);
   const handleClick = async () => {
     const res = await actions.placeOrder();
     if (!res.ok) {
@@ -174,11 +178,11 @@ export function PlaceOrderBar({ state, actions }: Props) {
   return (
     <div className="ck-surface ck-border ck-radius-md flex flex-col items-stretch gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
       <p className="ck-text-muted flex items-center gap-2 text-xs">
-        <Lock size={12} /> By placing this order you agree to our terms and privacy policy.
+        <Lock size={12} /> {agreementCopy(documentKind)}
       </p>
         <button type="button" className="ck-btn-primary sm:w-auto sm:px-8" disabled={state.isPlacing} onClick={handleClick}>
         {state.isPlacing
-          ? (state.processingMessage ?? 'Placing order…')
+          ? (state.processingMessage ?? placingLabel(documentKind))
           : (state.placeOrderLabel ?? 'Place order')}
       </button>
     </div>

@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Lock, ShoppingBag, Tag } from "lucide-react";
 import { Cart } from "../types";
 import { formatMoney, useCheckoutConfig } from "../config";
 import { LineItem } from "./LineItem";
+import { checkoutDocumentKind, summaryTitle, summaryToggleLabel, type CheckoutDocumentKind } from "../checkoutDocumentCopy";
 
 type Props = {
   cart: Cart;
@@ -14,6 +15,8 @@ type Props = {
   showCouponInput?: boolean;
   onApplyCoupon?: (code: string) => void;
   onRemoveCoupon?: (code: string) => void;
+  /** Product order, service booking, or subscription. Defaults to order. */
+  documentKind?: CheckoutDocumentKind | string | null;
 };
 
 export function OrderSummary({
@@ -25,8 +28,10 @@ export function OrderSummary({
   showCouponInput,
   onApplyCoupon,
   onRemoveCoupon,
+  documentKind,
 }: Props) {
   const { locale, showTaxBreakdown, showCoupon, showTrustBadges } = useCheckoutConfig();
+  const kind = checkoutDocumentKind(documentKind);
   const [open, setOpen] = useState(!collapsibleOnMobile);
   const [coupon, setCoupon] = useState("");
   const showCouponField = showCouponInput ?? showCoupon;
@@ -44,7 +49,7 @@ export function OrderSummary({
           style={{ background: "transparent", border: "none", padding: 0, cursor: "pointer" }}
         >
           <span className="flex items-center gap-2 text-sm font-medium">
-            {open ? "Hide" : "Show"} order summary
+            {summaryToggleLabel(kind, open)}
             <span className="ck-badge inline-flex items-center gap-1">
               <ShoppingBag size={12} />
               {itemCount}
@@ -59,7 +64,7 @@ export function OrderSummary({
         className={`${collapsibleOnMobile && !open ? "hidden md:block" : "block"} lg:flex lg:min-h-0 lg:flex-1 lg:flex-col`}
       >
         <h3 className="mb-4 flex shrink-0 items-center gap-2 text-base font-semibold">
-          Order summary
+          {summaryTitle(kind)}
           <span className="ck-badge inline-flex items-center gap-1 font-medium">
             <ShoppingBag size={12} />
             {itemCount}
