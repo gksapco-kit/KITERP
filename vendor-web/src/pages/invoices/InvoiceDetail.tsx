@@ -31,6 +31,7 @@ import {
   printInvoice,
   buildInvoiceDocumentHtml,
   downloadInvoiceWithTemplate,
+  downloadInvoiceAsWord,
   downloadInvoicePdfBlobIfReady,
   documentHtmlNeedsMediaEmbed,
   preloadPdfEngine,
@@ -814,6 +815,7 @@ export default function InvoiceDetail() {
   const [previewHtml, setPreviewHtml] = useState('')
   const [previewLoading, setPreviewLoading] = useState(true)
   const [pdfDownloading, setPdfDownloading] = useState(false)
+  const [wordDownloading, setWordDownloading] = useState(false)
   const [pdfWarmReady, setPdfWarmReady] = useState(false)
   const pdfBusyRef = useRef(false)
   const pdfWarmCacheRef = useRef<{ sourceHtml: string; blob: Blob; filename: string } | null>(null)
@@ -891,6 +893,37 @@ export default function InvoiceDetail() {
     effectiveSettings,
     previewHtml,
     pdfWarmReady,
+    loadCustomerForDocument,
+    loadProductForDocument,
+    loadProductCatalogForDocument,
+  ])
+
+  const handleDownloadWord = useCallback(async () => {
+    if (!inv || documentSettingsLoading || pdfBusyRef.current) return
+    pdfBusyRef.current = true
+    setWordDownloading(true)
+    const record = inv as Record<string, unknown>
+    const s = fullLayoutInvoiceSettings(record, resolveDocSettings(record, effectiveSettings(record)))
+    const previewReady = Boolean(previewHtml && !documentHtmlNeedsMediaEmbed(previewHtml))
+    try {
+      await downloadInvoiceAsWord(record, s, '', {
+        prebuiltRawHtml: previewReady ? previewHtml : undefined,
+        loadCustomer: loadCustomerForDocument,
+        loadProduct: loadProductForDocument,
+        loadProductCatalog: loadProductCatalogForDocument,
+      })
+      toast.success('Word file downloaded — open it and edit the text')
+    } catch {
+      toast.error('Could not download the Word file')
+    } finally {
+      setWordDownloading(false)
+      pdfBusyRef.current = false
+    }
+  }, [
+    inv,
+    documentSettingsLoading,
+    effectiveSettings,
+    previewHtml,
     loadCustomerForDocument,
     loadProductForDocument,
     loadProductCatalogForDocument,
@@ -1177,6 +1210,21 @@ export default function InvoiceDetail() {
               <Download className={`w-3.5 h-3.5 ${pdfWarmReady ? 'text-green-600' : 'text-amber-600'}`} />
             )}
             {pdfDownloading ? 'Downloading…' : pdfWarmReady ? 'Download PDF' : 'Download PDF'}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 shrink-0 gap-1.5 px-3 text-xs"
+            disabled={!inv || documentSettingsLoading || wordDownloading}
+            onClick={() => void handleDownloadWord()}
+            title="Download an editable Word file"
+          >
+            {wordDownloading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <FileText className="w-3.5 h-3.5 text-blue-600" />
+            )}
+            Word
           </Button>
           <Button variant="outline" size="sm" className="h-8 shrink-0 text-xs px-3" onClick={() => {
             const msg = buildShareMessage({

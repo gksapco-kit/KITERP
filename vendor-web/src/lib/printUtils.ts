@@ -273,7 +273,7 @@ function mountPdfExportHtml(html: string): HTMLElement {
     `left:-${A4_SHEET_WIDTH_PX + 320}px`,
     'top:0',
     `width:${A4_SHEET_WIDTH_PX}px`,
-    'height:1px',
+    `height:${A4_SHEET_HEIGHT_PX}px`,
     'border:0',
     'opacity:0',
     'pointer-events:none',
@@ -747,36 +747,6 @@ function parseCssColor(value: string): Rgb | null {
   }
 }
 
-function bufferToBinary(buf: ArrayBuffer): string {
-  const bytes = new Uint8Array(buf)
-  let binary = ''
-  const size = 8192
-  for (let i = 0; i < bytes.length; i += size) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + size))
-  }
-  return binary
-}
-
-let dejaVuFonts: { regular: string; bold: string } | null = null
-
-async function loadDejaVuFonts(): Promise<{ regular: string; bold: string }> {
-  if (dejaVuFonts) return dejaVuFonts
-  const base = import.meta.env.BASE_URL || '/'
-  const prefix = base.endsWith('/') ? base : `${base}/`
-  const [regular, bold] = await Promise.all([
-    fetch(`${prefix}fonts/DejaVuSans.ttf`).then(res => {
-      if (!res.ok) throw new Error('font')
-      return res.arrayBuffer()
-    }),
-    fetch(`${prefix}fonts/DejaVuSans-Bold.ttf`).then(res => {
-      if (!res.ok) throw new Error('font')
-      return res.arrayBuffer()
-    }),
-  ])
-  dejaVuFonts = { regular: bufferToBinary(regular), bold: bufferToBinary(bold) }
-  return dejaVuFonts
-}
-
 function textLineRuns(
   node: Text,
   fontPx: number,
@@ -830,21 +800,141 @@ function rasterizeImage(img: HTMLImageElement, kind: 'signature' | 'qr' | 'other
   }
 }
 
+/** Characters a PDF editor can keep as real, editable text (WinAnsi). */
+function toEditablePdfText(value: string): string {
+  return value
+    .replace(/\u20B9/g, 'Rs. ')
+    .replace(/[\u2018\u2019\u201B]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014\u2212]/g, '-')
+    .replace(/\u2022/g, '-')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[^\u0020-\u007E\u00A0-\u00FF]/g, '')
+}
+
+/**
+ * Embed a normal TrueType font. Acrobat shows Edit text for embedded fonts and
+ * only Highlight for the built-in Helvetica that is not stored in the file.
+ */
+async function embedEditablePdfFont(pdf: {
+  addFileToVFS: (name: string, data: string) => void
+  addFont: (file: string, id: string, style: string, encoding?: string) => string
+}): Promise<string> {
+  try {
+    const base = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/')
+    const readFont = async (file: string) => {
+      const res = await fetch(`${base}fonts/${file}`)
+      if (!res.ok) throw new Error(file)
+      const bytes = new Uint8Array(await res.arrayBuffer())
+      let binary = ''
+      const chunk = 0x2000
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+      }
+      return binary
+    }
+    pdf.addFileToVFS('DejaVuSans.ttf', await readFont('DejaVuSans.ttf'))
+    pdf.addFont('DejaVuSans.ttf', 'DejaVu', 'normal', 'WinAnsiEncoding')
+    pdf.addFileToVFS('DejaVuSans-Bold.ttf', await readFont('DejaVuSans-Bold.ttf'))
+    pdf.addFont('DejaVuSans-Bold.ttf', 'DejaVu', 'bold', 'WinAnsiEncoding')
+    return 'DejaVu'
+  } catch {
+    return 'helvetica'
+  }
+}
+
 /**
  * Real PDF text and separate images, so a viewer can offer Edit text or Edit image
  * from whatever is selected. A flattened page picture only offers Edit image.
+ * Each visual line is one text block in an embedded font, which is what the
+ * Edit text command requires.
  */
+async function buildPlainTextPdf(
+  root: HTMLElement,
+  orientation: 'portrait' | 'landscape',
+): Promise<Blob> {
+  const { jsPDF } = await import('jspdf')
+  const pdf = new jsPDF({ unit: 'pt', format: 'a4', orientation, compress: false })
+  const font = await embedEditablePdfFont(pdf)
+  const origin = root.getBoundingClientRect()
+  const contentHeight = Math.max(root.scrollHeight, root.offsetHeight, measureContentBottomPx(root), A4_SHEET_HEIGHT_PX)
+  const pageCount = Math.max(1, Math.ceil(contentHeight / A4_SHEET_HEIGHT_PX))
+  for (let i = 1; i < pageCount; i += 1) pdf.addPage()
+  let painted = 0
+  root.querySelectorAll('*').forEach(node => {
+    if (!(node instanceof HTMLElement)) return
+    const tag = node.tagName
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IMG' || tag === 'SVG') return
+    let raw = ''
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType === Node.TEXT_NODE) raw += child.textContent || ''
+    }
+    const text = toEditablePdfText(raw).replace(/\s+/g, ' ').trim()
+    if (!text) return
+    const style = node.ownerDocument.defaultView?.getComputedStyle(node)
+    if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return
+    const rect = node.getBoundingClientRect()
+    let left = rect.left - origin.left
+    let bottom = rect.bottom - origin.top
+    let height = rect.height
+    if (rect.width < 0.5 || rect.height < 0.5) {
+      let x = 0
+      let y = 0
+      let el: HTMLElement | null = node
+      while (el && el !== root) {
+        x += el.offsetLeft || 0
+        y += el.offsetTop || 0
+        const next = el.offsetParent
+        el = next instanceof HTMLElement ? next : null
+      }
+      height = node.offsetHeight
+      left = x
+      bottom = y + height
+    }
+    if (height < 0.5 || !Number.isFinite(left) || !Number.isFinite(bottom)) return
+    const fontPx = parseFloat(style.fontSize) || 12
+    const pageIndex = Math.min(pageCount - 1, Math.max(0, Math.floor(Math.max(0, bottom) / A4_SHEET_HEIGHT_PX)))
+    const y = (bottom - pageIndex * A4_SHEET_HEIGHT_PX - fontPx * 0.2) * PX_TO_PT
+    const x = left * PX_TO_PT
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return
+    const bold = style.fontWeight === 'bold' || Number(style.fontWeight) >= 600
+    const color = parseCssColor(style.color) || { r: 17, g: 17, b: 17 }
+    const draw = (name: string) => {
+      pdf.setPage(pageIndex + 1)
+      pdf.setFont(name, bold ? 'bold' : 'normal')
+      pdf.setFontSize(Math.max(6, fontPx * PX_TO_PT))
+      pdf.setTextColor(color.r, color.g, color.b)
+      pdf.text(text, x, y)
+    }
+    try {
+      draw(font)
+      painted += 1
+    } catch {
+      try {
+        draw('helvetica')
+        painted += 1
+      } catch {
+        /* skip one line */
+      }
+    }
+  })
+  if (painted < 1) throw new Error('PDF text layer was empty')
+  return pdf.output('blob')
+}
+
 async function buildSelectablePdfBlob(
   root: HTMLElement,
   orientation: 'portrait' | 'landscape',
 ): Promise<Blob> {
   const { jsPDF } = await import('jspdf')
-  const fonts = await loadDejaVuFonts()
   const pdf = new jsPDF({ unit: 'pt', format: 'a4', orientation, compress: false })
-  pdf.addFileToVFS('DejaVuSans.ttf', fonts.regular)
-  pdf.addFileToVFS('DejaVuSans-Bold.ttf', fonts.bold)
-  pdf.addFont('DejaVuSans.ttf', 'DejaVuSans', 'normal', undefined, 'Identity-H')
-  pdf.addFont('DejaVuSans-Bold.ttf', 'DejaVuSans', 'bold', undefined, 'Identity-H')
+  const frame = root.ownerDocument.defaultView?.frameElement as HTMLElement | null
+  if (frame) {
+    frame.style.width = `${A4_SHEET_WIDTH_PX}px`
+    frame.style.height = `${Math.max(root.scrollHeight, root.offsetHeight, A4_SHEET_HEIGHT_PX)}px`
+  }
+  void root.offsetHeight
+  const editableFont = await embedEditablePdfFont(pdf)
 
   const pageHeightPx = A4_SHEET_HEIGHT_PX
   const contentHeight = Math.max(root.scrollHeight, measureContentBottomPx(root))
@@ -870,9 +960,14 @@ async function buildSelectablePdfBlob(
     const w = rect.width * PX_TO_PT
     const h = rect.height * PX_TO_PT
     const fill = parseCssColor(style.backgroundColor)
-    if (fill) {
-      pdf.setFillColor(fill.r, fill.g, fill.b)
-      pdf.rect(x, y, w, h, 'F')
+    // Pure white shapes sit on top of text in some PDF-to-Word tools and hide it.
+    try {
+      if (fill && (fill.r < 250 || fill.g < 250 || fill.b < 250)) {
+        pdf.setFillColor(fill.r, fill.g, fill.b)
+        pdf.rect(x, y, w, h, 'F')
+      }
+    } catch {
+      /* a bad rectangle must not discard the text layer */
     }
     const sides = [
       ['Top', x, y, w, 0],
@@ -885,10 +980,14 @@ async function buildSelectablePdfBlob(
       const borderStyle = style.getPropertyValue(`border-${side.toLowerCase()}-style`)
       const color = parseCssColor(style.getPropertyValue(`border-${side.toLowerCase()}-color`))
       if (width < 0.4 || borderStyle === 'none' || !color) continue
-      pdf.setDrawColor(color.r, color.g, color.b)
-      pdf.setLineWidth(Math.max(0.4, width * PX_TO_PT))
-      if (sw > 0) pdf.line(sx, sy, sx + sw, sy)
-      else pdf.line(sx, sy, sx, sy + sh)
+      try {
+        pdf.setDrawColor(color.r, color.g, color.b)
+        pdf.setLineWidth(Math.max(0.4, width * PX_TO_PT))
+        if (sw > 0) pdf.line(sx, sy, sx + sw, sy)
+        else pdf.line(sx, sy, sx, sy + sh)
+      } catch {
+        /* a bad border must not discard the text layer */
+      }
     }
   }
 
@@ -937,6 +1036,17 @@ async function buildSelectablePdfBlob(
     }
   }
 
+  type PdfTextPiece = {
+    text: string
+    x: number
+    y: number
+    page: number
+    size: number
+    bold: boolean
+    color: Rgb
+  }
+  const textPieces: PdfTextPiece[] = []
+
   const paintText = (node: Text) => {
     const parent = node.parentElement
     if (!parent) return
@@ -947,32 +1057,191 @@ async function buildSelectablePdfBlob(
     const fontPx = parseFloat(style.fontSize) || 12
     const weight = style.fontWeight
     const bold = weight === 'bold' || Number(weight) >= 600
-    const styleName = bold ? 'bold' : 'normal'
     let transform = style.textTransform
-    pdf.setTextColor(color.r, color.g, color.b)
-    for (const run of textLineRuns(node, fontPx)) {
-      let text = run.text.replace(/\s+/g, ' ')
-      if (!text.trim()) continue
+    let runs = textLineRuns(node, fontPx)
+    if (!runs.length) {
+      const text = (node.textContent || '').replace(/\s+/g, ' ').trim()
+      const rect = parent.getBoundingClientRect()
+      const width = rect.width || parent.offsetWidth
+      const height = rect.height || parent.offsetHeight
+      if (text && width >= 0.5 && height >= 0.5) {
+        let left = rect.left
+        let bottom = rect.bottom
+        if (rect.width < 0.5 || rect.height < 0.5) {
+          let x = 0
+          let y = 0
+          let el: HTMLElement | null = parent
+          while (el && el !== root) {
+            x += el.offsetLeft || 0
+            y += el.offsetTop || 0
+            const next = el.offsetParent
+            el = next instanceof HTMLElement ? next : null
+          }
+          left = origin.left + x
+          bottom = origin.top + y + height
+        }
+        runs = [{ text, left, right: left + width, bottom }]
+      }
+    }
+    for (const run of runs) {
+      let text = run.text.replace(/\s+/g, ' ').trim()
+      if (!text) continue
       if (transform === 'uppercase') text = text.toUpperCase()
       else if (transform === 'lowercase') text = text.toLowerCase()
-      const unicode = /[^\u0000-\u00FF]/.test(text)
-      pdf.setFont(unicode ? 'DejaVuSans' : 'helvetica', styleName)
-      const size = fontPx * PX_TO_PT
-      pdf.setFontSize(size)
-      const domWidth = Math.max(0, (run.right - run.left) * PX_TO_PT)
-      const x = (run.left - origin.left) * PX_TO_PT
-      const y = usePage(run.bottom - origin.top - fontPx * 0.2) * PX_TO_PT
+      const topPx = run.bottom - origin.top - fontPx * 0.2
+      const pageIndex = Math.min(pageCount - 1, Math.max(0, Math.floor(topPx / pageHeightPx)))
+      const y = (topPx - pageIndex * pageHeightPx) * PX_TO_PT
       if (y < -4 || y > pdf.internal.pageSize.getHeight() + 4) continue
-      try {
-        const drawn = pdf.getTextWidth(text)
-        if (drawn > domWidth + 0.6 && domWidth > 0) {
-          const fitted = size * (domWidth / drawn)
-          pdf.setFontSize(Math.max(size * 0.86, fitted))
+      textPieces.push({
+        text,
+        x: (run.left - origin.left) * PX_TO_PT,
+        y,
+        page: pageIndex + 1,
+        size: fontPx * PX_TO_PT,
+        bold,
+        color,
+      })
+    }
+  }
+
+  type PdfLine = PdfTextPiece & { w: number }
+
+  const useFont = (bold: boolean) => {
+    try {
+      pdf.setFont(editableFont, bold ? 'bold' : 'normal')
+    } catch {
+      pdf.setFont('helvetica', bold ? 'bold' : 'normal')
+    }
+  }
+
+  const textWidth = (text: string, size: number, bold: boolean) => {
+    useFont(bold)
+    pdf.setFontSize(size)
+    try {
+      return pdf.getTextWidth(toEditablePdfText(text))
+    } catch {
+      return size * Math.max(1, text.length) * 0.45
+    }
+  }
+
+  /** Same anchor so several lines become one text box, the way a sample PDF is built. */
+  const lineAnchor = (line: PdfLine, pageWidth: number) => {
+    const center = line.x + line.w / 2
+    const right = line.x + line.w
+    if (Math.abs(center - pageWidth / 2) <= 24) return { mode: 'center' as const, pos: center }
+    if (right >= pageWidth - 56 && line.x > pageWidth * 0.42) return { mode: 'right' as const, pos: right }
+    return { mode: 'left' as const, pos: line.x }
+  }
+
+  const drawTextForConversion = () => {
+    const pageWidth = pdf.internal.pageSize.getWidth()
+    const byPage = new Map<number, PdfTextPiece[]>()
+    for (const piece of textPieces) {
+      const list = byPage.get(piece.page) ?? []
+      list.push(piece)
+      byPage.set(piece.page, list)
+    }
+    const drawn: PdfLine[] = []
+    for (const [, list] of byPage) {
+      list.sort((a, b) => a.y - b.y || a.x - b.x)
+      const lines: PdfTextPiece[][] = []
+      for (const piece of list) {
+        const line = lines[lines.length - 1]
+        const head = line?.[0]
+        if (head && Math.abs(piece.y - head.y) <= 2) {
+          piece.y = head.y
+          line.push(piece)
+        } else {
+          lines.push([piece])
         }
-        pdf.text(text, x, y)
+      }
+      for (const line of lines) {
+        line.sort((a, b) => a.x - b.x)
+        let phrase = ''
+        let phraseX = 0
+        let phraseStyle: PdfTextPiece | null = null
+        const flush = () => {
+          if (!phraseStyle || !phrase.trim()) return
+          const editable = toEditablePdfText(phrase).replace(/[ ]{2,}/g, ' ')
+          phrase = ''
+          const style = phraseStyle
+          phraseStyle = null
+          if (!editable.trim()) return
+          drawn.push({ ...style, text: editable, x: phraseX, w: textWidth(editable, style.size, style.bold) })
+        }
+        for (const piece of line) {
+          const sameStyle = phraseStyle
+            && phraseStyle.bold === piece.bold
+            && Math.abs(phraseStyle.size - piece.size) < 0.4
+            && phraseStyle.color.r === piece.color.r
+            && phraseStyle.color.g === piece.color.g
+            && phraseStyle.color.b === piece.color.b
+          const gap = phraseStyle ? piece.x - (phraseX + textWidth(phrase, phraseStyle.size, phraseStyle.bold)) : 0
+          if (sameStyle && gap >= -1 && gap < piece.size * 1.4) {
+            phrase += (gap > piece.size * 0.18 ? ' ' : '') + piece.text
+          } else {
+            flush()
+            phrase = piece.text
+            phraseX = piece.x
+            phraseStyle = piece
+          }
+        }
+        flush()
+      }
+    }
+
+    drawn.sort((a, b) => a.page - b.page || a.y - b.y || a.x - b.x)
+    const blocks: PdfLine[][] = []
+    for (const line of drawn) {
+      const block = blocks[blocks.length - 1]
+      const prev = block?.[block.length - 1]
+      const first = block?.[0]
+      const step = prev ? line.y - prev.y : 0
+      const expected = block && block.length >= 2 ? block[1].y - block[0].y : step
+      const prevAnchor = prev ? lineAnchor(prev, pageWidth) : null
+      const nextAnchor = lineAnchor(line, pageWidth)
+      const sameBlock = Boolean(
+        prev
+        && first
+        && prevAnchor
+        && line.page === prev.page
+        && line.bold === prev.bold
+        && Math.abs(line.size - prev.size) < 0.4
+        && line.color.r === prev.color.r
+        && line.color.g === prev.color.g
+        && line.color.b === prev.color.b
+        && step >= line.size * 0.85
+        && step <= line.size * 2.05
+        && Math.abs(step - expected) <= 0.8
+        && prevAnchor.mode === nextAnchor.mode
+        && Math.abs(prevAnchor.pos - nextAnchor.pos) <= (nextAnchor.mode === 'left' ? 3 : 6),
+      )
+      if (sameBlock && block) block.push(line)
+      else blocks.push([line])
+    }
+
+    for (const block of blocks) {
+      const head = block[0]
+      pdf.setPage(head.page)
+      useFont(head.bold)
+      pdf.setFontSize(head.size)
+      pdf.setTextColor(head.color.r, head.color.g, head.color.b)
+      try {
+        if (block.length === 1) {
+          pdf.text(head.text, head.x, head.y)
+        } else {
+          const step = block[1].y - head.y
+          pdf.setLineHeightFactor(step / head.size)
+          const anchor = lineAnchor(head, pageWidth)
+          const text = block.map(line => line.text)
+          if (anchor.mode === 'center') pdf.text(text, head.x + head.w / 2, head.y, { align: 'center' })
+          else if (anchor.mode === 'right') pdf.text(text, head.x + head.w, head.y, { align: 'right' })
+          else pdf.text(text, head.x, head.y)
+          pdf.setLineHeightFactor(1.15)
+        }
         paintedText += 1
       } catch {
-        /* skip a run the font cannot encode */
+        pdf.setLineHeightFactor(1.15)
       }
     }
   }
@@ -1001,10 +1270,16 @@ async function buildSelectablePdfBlob(
     for (const child of Array.from(node.childNodes)) walkText(child)
   }
 
-  walkBoxes(root)
-  walkText(root)
-  if (paintedText < 1) throw new Error('PDF text layer was empty')
-  return pdf.output('blob')
+  try {
+    walkBoxes(root)
+    walkText(root)
+    drawTextForConversion()
+    if (paintedText < 1) throw new Error('PDF text layer was empty')
+    return pdf.output('blob')
+  } catch (err) {
+    console.error('Invoice text PDF failed, using plain text lines', err)
+    return buildPlainTextPdf(root, orientation)
+  }
 }
 
 /**
@@ -1120,6 +1395,51 @@ export function buildShareMessage(opts: {
   lines.push(`*Total: ${typeof opts.total === 'number' ? fmt(opts.total) : opts.total}*`)
   if (opts.status) lines.push(`Status: ${opts.status}`)
   return lines.filter(l => l !== undefined).join('\n')
+}
+
+/**
+ * Word file whose body is normal document text, so every line can be clicked and changed.
+ * A PDF converted online often becomes a picture, which cannot be edited.
+ */
+export function downloadAsEditableWord(html: string, filename: string): void {
+  const parsed = new DOMParser().parseFromString(html, 'text/html')
+  parsed.querySelectorAll('script, iframe, link, meta').forEach(node => node.remove())
+  parsed.querySelectorAll<HTMLElement>('*').forEach(el => {
+    const style = el.getAttribute('style')
+    if (!style) return
+    el.setAttribute(
+      'style',
+      style
+        .replace(/position\s*:\s*(absolute|fixed|sticky)\s*;?/gi, '')
+        .replace(/transform\s*:[^;]+;?/gi, '')
+        .replace(/zoom\s*:[^;]+;?/gi, ''),
+    )
+  })
+  const word = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+<meta charset="utf-8">
+<meta name="ProgId" content="Word.Document">
+<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
+<style>
+  body, p, div, span, td, th, li { font-family: Calibri, Arial, sans-serif; }
+  table { border-collapse: collapse; }
+</style>
+</head>
+<body>${parsed.body?.innerHTML || ''}</body>
+</html>`
+  const blob = new Blob(['\ufeff', word], { type: 'application/msword' })
+  const base = filename.replace(/\.pdf$/i, '').replace(/[^a-zA-Z0-9_\-. ]/g, '_')
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = base.endsWith('.doc') ? base : `${base}.doc`
+  a.rel = 'noopener'
+  a.style.display = 'none'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000)
 }
 
 /** Save a PDF blob to the browser Downloads folder (no html2pdf round-trip). */
