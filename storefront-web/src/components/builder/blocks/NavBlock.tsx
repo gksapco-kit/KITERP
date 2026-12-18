@@ -149,7 +149,11 @@ export default function NavBlock({
   /** Boutique header (Silk Atelier): full-width search bar + compact row height. */
   const searchAsBar = showSearch && props.search_style === 'bar'
   const showCart = isEditorCanvas ? props.show_cart !== false : true
-  const showAccount = props.show_login !== false && props.show_account !== false
+  // The header checkbox writes show_login. Some sites also stored show_account: false,
+  // which hid the icon even when "Show account / sign in" was on.
+  const showAccount = props.show_login !== undefined
+    ? props.show_login !== false
+    : props.show_account !== false
   const ctaLabel = resolveNavCtaLabel(props.cta_label as string | null)
   const ctaUrl = resolveNavCtaUrl(props.cta_url as string | null, ctaLabel)
   const announcement = (props.announcement as string | undefined) || null

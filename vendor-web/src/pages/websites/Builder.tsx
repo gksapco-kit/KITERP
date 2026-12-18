@@ -8788,7 +8788,10 @@ function PropsEditor({
               <input
                 type="checkbox"
                 checked={(p as any)[key] !== false}
-                onChange={e => onUpdate({ [key]: e.target.checked } as any)}
+                onChange={e => onUpdate({
+                  [key]: e.target.checked,
+                  ...(key === 'show_login' ? { show_account: e.target.checked } : {}),
+                } as any)}
                 className="rounded"
               />
               <span className="text-xs text-gray-600">{label}</span>
@@ -11106,7 +11109,10 @@ function StructureShellDesignBarTools({
               key={key}
               type="button"
               title={`${on ? 'Hide' : 'Show'} ${label.toLowerCase()}`}
-              onClick={() => onUpdate({ [key]: !on } as Partial<BlockProps>)}
+              onClick={() => onUpdate({
+                [key]: !on,
+                ...(key === 'show_login' ? { show_account: !on } : {}),
+              } as Partial<BlockProps>)}
               className={structureShellToggleClass(on)}
             >
               {label}
