@@ -32,7 +32,6 @@ function PaymentMethodsSkeleton() {
 }
 
 export function PaymentSection({ onChange, value, total, documentKind }: Props) {
-  const documentCopy = payLaterCopy(checkoutDocumentKind(documentKind));
   const {
     paymentMode,
     enabledProviders,
@@ -74,7 +73,7 @@ export function PaymentSection({ onChange, value, total, documentKind }: Props) 
       )}
 
       {(paymentMode === "tabs" || paymentMode === "hybrid") && (
-        <PaymentTabs onChange={onChange} total={total} />
+        <PaymentTabs onChange={onChange} total={total} documentKind={documentKind} />
       )}
     </div>
   );
@@ -221,10 +220,13 @@ function providerIcon(p: PaymentProvider) {
 function PaymentTabs({
   onChange,
   total,
+  documentKind,
 }: {
   onChange?: (s: PaymentSelection) => void;
   total?: Money;
+  documentKind?: CheckoutDocumentKind | string | null;
 }) {
+  const documentCopy = payLaterCopy(checkoutDocumentKind(documentKind));
   const { manualUpi } = useCheckoutConfig();
   const upiEnabled = Boolean(manualUpi?.enabled);
   // Default to Pay later so customers are not shown the UPI QR unless they choose UPI
