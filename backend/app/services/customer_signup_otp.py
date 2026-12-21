@@ -52,16 +52,20 @@ def _deserialize(raw: str) -> dict:
     return data
 
 
-async def otp_set(
-    vendor_id: UUID,
-    store_id: Optional[UUID],
-    channel: str,
-    contact_key: str,
-    entry: dict,
-) -> None:
+def _otp_scopes(store_id: Optional[UUID]) -> list[Optional[UUID]]:
+    """Store-specific key first, then the vendor-wide key.
+
+    Send and verify can disagree on the business-unit header. Keeping a
+    vendor-wide copy means a valid code is still found.
+    """
+    if store_id is None:
+        return [None]
+    return [store_id, None]
+
+
+async def _otp_write(key: str, entry: dict) -> None:
     from app.database import redis_client
 
-    key = _redis_key(vendor_id, store_id, channel, contact_key)
     if redis_client:
         try:
             await redis_client.setex(key, _OTP_TTL_SEC, _serialize(entry))
@@ -70,15 +74,9 @@ async def otp_set(
     _memory_otp[key] = entry
 
 
-async def otp_get(
-    vendor_id: UUID,
-    store_id: Optional[UUID],
-    channel: str,
-    contact_key: str,
-) -> dict | None:
+async def _otp_read(key: str) -> dict | None:
     from app.database import redis_client
 
-    key = _redis_key(vendor_id, store_id, channel, contact_key)
     if redis_client:
         try:
             raw = await redis_client.get(key)
@@ -89,21 +87,49 @@ async def otp_get(
     return _memory_otp.get(key)
 
 
-async def otp_pop(
-    vendor_id: UUID,
-    store_id: Optional[UUID],
-    channel: str,
-    contact_key: str,
-) -> None:
+async def _otp_delete(key: str) -> None:
     from app.database import redis_client
 
-    key = _redis_key(vendor_id, store_id, channel, contact_key)
     if redis_client:
         try:
             await redis_client.delete(key)
         except Exception as e:
             logger.warning("Redis customer-signup OTP delete failed: %s", e)
     _memory_otp.pop(key, None)
+
+
+async def otp_set(
+    vendor_id: UUID,
+    store_id: Optional[UUID],
+    channel: str,
+    contact_key: str,
+    entry: dict,
+) -> None:
+    for scope in _otp_scopes(store_id):
+        await _otp_write(_redis_key(vendor_id, scope, channel, contact_key), entry)
+
+
+async def otp_get(
+    vendor_id: UUID,
+    store_id: Optional[UUID],
+    channel: str,
+    contact_key: str,
+) -> dict | None:
+    for scope in _otp_scopes(store_id):
+        entry = await _otp_read(_redis_key(vendor_id, scope, channel, contact_key))
+        if entry:
+            return entry
+    return None
+
+
+async def otp_pop(
+    vendor_id: UUID,
+    store_id: Optional[UUID],
+    channel: str,
+    contact_key: str,
+) -> None:
+    for scope in _otp_scopes(store_id):
+        await _otp_delete(_redis_key(vendor_id, scope, channel, contact_key))
 
 
 def generate_code() -> str:
