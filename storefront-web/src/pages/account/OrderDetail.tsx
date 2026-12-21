@@ -15,6 +15,7 @@ import { useVendor } from '@/contexts/VendorContext'
 import { toast } from 'sonner'
 import { extractApiError } from '@/lib/errorMessages'
 import { isBookingDocument } from '@/checkout/checkoutDocumentCopy'
+import { buildCustomerInvoiceHtml, printCustomerInvoice } from '@/lib/customerInvoiceHtml'
 
 const MAX_ORDER_MEDIA = 10
 
@@ -33,83 +34,33 @@ const bookingStepConfig = [
   { key: 'completed', label: 'Completed', icon: CheckCircle },
 ]
 
-function downloadInvoice(invoice: Record<string, unknown>, order: { order_number: string; created_at: string; booking_number?: string }) {
-  const fmt = (n: unknown) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
-  const items: Array<Record<string, unknown>> = (invoice.items as Array<Record<string, unknown>>) || []
-  const html = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <title>Invoice ${invoice.invoice_number}</title>
-  <style>
-    body { font-family: Arial, sans-serif; font-size: 13px; color: #222; margin: 0; padding: 0 }
-    .page { max-width: 760px; margin: 0 auto; padding: 32px }
-    h1 { font-size: 22px; margin: 0 0 4px }
-    .meta { color: #666; font-size: 12px; margin-bottom: 24px }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 24px }
-    .label { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 4px }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 16px }
-    th { background: #f5f5f5; text-align: left; padding: 8px 10px; font-size: 12px }
-    td { padding: 8px 10px; border-bottom: 1px solid #f0f0f0 }
-    .total-row td { font-weight: bold; border-top: 2px solid #222; border-bottom: none; font-size: 14px }
-    .right { text-align: right }
-    .badge { display: inline-block; padding: 2px 10px; border-radius: 20px; font-size: 11px; background: #e8f5e9; color: #2e7d32 }
-    @media print { body { -webkit-print-color-adjust: exact } }
-  </style>
-</head>
-<body>
-<div class="page">
-  <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px">
-    <div>
-      <h1>TAX INVOICE</h1>
-      <div class="meta">Invoice # <strong>${invoice.invoice_number}</strong> &nbsp;|&nbsp; ${order.booking_number ? `Booking # <strong>${order.booking_number}</strong>` : `Order # <strong>${order.order_number}</strong>`}</div>
-      <div class="meta">Date: ${new Date(order.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
-    </div>
-    <span class="badge">${String(invoice.status || 'issued').toUpperCase()}</span>
-  </div>
-  <div class="grid">
-    <div>
-      <div class="label">From</div>
-      <strong>${invoice.vendor_name || ''}</strong><br />
-      ${invoice.vendor_gstin ? `GSTIN: ${invoice.vendor_gstin}` : ''}
-    </div>
-    <div>
-      <div class="label">Bill To</div>
-      <strong>${invoice.customer_name || ''}</strong><br />
-      ${invoice.billing_address ? Object.values(invoice.billing_address as Record<string, string>).filter(Boolean).join(', ') : ''}
-    </div>
-  </div>
-  <table>
-    <thead><tr><th>#</th><th>Item</th><th class="right">Qty</th><th class="right">Rate</th><th class="right">Tax</th><th class="right">Amount</th></tr></thead>
-    <tbody>
-      ${items.map((it, i) => `<tr>
-        <td>${i + 1}</td>
-        <td>${it.name || it.description || ''}</td>
-        <td class="right">${it.qty ?? it.quantity ?? 1}</td>
-        <td class="right">${fmt(it.rate || it.price)}</td>
-        <td class="right">${fmt((Number(it.cgst_amount || 0) + Number(it.sgst_amount || 0) + Number(it.igst_amount || 0)))}</td>
-        <td class="right">${fmt(it.total_amount || it.total)}</td>
-      </tr>`).join('')}
-    </tbody>
-    <tfoot>
-      ${Number(invoice.discount_amount || 0) > 0 ? `<tr><td colspan="5" class="right">Discount</td><td class="right">-${fmt(invoice.discount_amount)}</td></tr>` : ''}
-      ${Number(invoice.cgst_amount || 0) > 0 ? `<tr><td colspan="5" class="right">CGST</td><td class="right">${fmt(invoice.cgst_amount)}</td></tr>` : ''}
-      ${Number(invoice.sgst_amount || 0) > 0 ? `<tr><td colspan="5" class="right">SGST</td><td class="right">${fmt(invoice.sgst_amount)}</td></tr>` : ''}
-      ${Number(invoice.igst_amount || 0) > 0 ? `<tr><td colspan="5" class="right">IGST</td><td class="right">${fmt(invoice.igst_amount)}</td></tr>` : ''}
-      <tr class="total-row"><td colspan="5" class="right">Total</td><td class="right">${fmt(invoice.total)}</td></tr>
-    </tfoot>
-  </table>
-  ${Number(invoice.balance_due || 0) > 0 ? `<p style="color:#c62828;font-weight:600">Balance Due: ${fmt(invoice.balance_due)}</p>` : '<p style="color:#2e7d32;font-weight:600">Paid in Full</p>'}
-  <p style="font-size:11px;color:#aaa;margin-top:32px;border-top:1px solid #eee;padding-top:12px">This is a computer-generated invoice and does not require a signature.</p>
-</div>
-</body>
-</html>`
-
-  const w = window.open('', '_blank')
-  if (!w) return
-  w.document.write(html)
-  w.document.close()
-  setTimeout(() => { w.focus(); w.print() }, 400)
+function downloadInvoice(
+  invoice: Record<string, unknown>,
+  order: {
+    order_number: string
+    created_at: string
+    booking_number?: string
+    isBooking?: boolean
+    payment_method?: string
+    payment_status?: string
+    shipping_address?: Record<string, string>
+  },
+  vendor?: {
+    display_name?: string
+    business_name?: string
+    logo_url?: string
+    primary_phone?: string
+    support_phone?: string
+    primary_email?: string
+    street_address?: string
+    city?: string
+    state?: string
+    postal_code?: string
+    country?: string
+    gstin?: string
+  } | null,
+) {
+  printCustomerInvoice(buildCustomerInvoiceHtml(invoice, order, vendor, imgUrl(vendor?.logo_url)))
 }
 
 export default function OrderDetail() {
@@ -118,7 +69,7 @@ export default function OrderDetail() {
   const cancelMut = useCancelOrder()
   const returnMut = useRequestReturn()
   const { data: invoice } = useOrderInvoice(id!)
-  const { storePath } = useVendor()
+  const { storePath, vendor } = useVendor()
 
   const [showCancel, setShowCancel] = useState(false)
   const [cancelReason, setCancelReason] = useState('')
@@ -213,8 +164,12 @@ export default function OrderDetail() {
                   className="gap-1.5 text-blue-700 border-blue-200 hover:bg-blue-50"
                   onClick={() => downloadInvoice(invoice as Record<string, unknown>, {
                     ...order,
-                    booking_number: isBooking ? (order.items?.[0] as unknown as Record<string, unknown>)?.booking_number as string | undefined : undefined,
-                  })}
+                    isBooking,
+                    booking_number: isBooking
+                      ? ((invoice as Record<string, unknown>).booking_number as string | undefined)
+                        || ((order.items?.[0] as unknown as Record<string, unknown>)?.booking_number as string | undefined)
+                      : undefined,
+                  }, vendor)}
                 >
                   <Download className="w-4 h-4" /> Download Invoice
                 </Button>
@@ -521,8 +476,12 @@ export default function OrderDetail() {
                 className="mt-3 w-full gap-2 bg-primary hover:bg-primary/90 text-white"
                 onClick={() => downloadInvoice(invoice as Record<string, unknown>, {
                   ...order,
-                  booking_number: isBooking ? (order.items?.[0] as unknown as Record<string, unknown>)?.booking_number as string | undefined : undefined,
-                })}
+                  isBooking,
+                  booking_number: isBooking
+                    ? ((invoice as Record<string, unknown>).booking_number as string | undefined)
+                      || ((order.items?.[0] as unknown as Record<string, unknown>)?.booking_number as string | undefined)
+                    : undefined,
+                }, vendor)}
               >
                 <Download className="w-4 h-4" /> Download PDF
               </Button>
