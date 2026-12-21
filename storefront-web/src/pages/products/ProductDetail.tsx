@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useProduct, useAddToCart, useRequestQuote } from '@/hooks/useStore'
 import { useAuthStore } from '@/stores/authStore'
-import { useIsCustomerLoggedIn } from '@/hooks/useAuthHydrated'
+import { useHasActiveCustomerSession } from '@/hooks/useAuthHydrated'
 import { useVendor } from '@/contexts/VendorContext'
 import { useTheme } from '@/contexts/ThemeContext'
 import { Loader2, ShoppingBag } from 'lucide-react'
@@ -44,7 +44,7 @@ export default function ProductDetail() {
   const addToCart = useAddToCart()
   const navigate = useNavigate()
   const { isAuthenticated, customer } = useAuthStore()
-  const { isLoggedIn } = useIsCustomerLoggedIn()
+  const { hasSession: isLoggedIn } = useHasActiveCustomerSession()
   const qc = useQueryClient()
   const [subscribePending, setSubscribePending] = useState(false)
   const requestQuote = useRequestQuote()

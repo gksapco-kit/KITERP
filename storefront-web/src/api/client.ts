@@ -362,7 +362,13 @@ apiClient.interceptors.response.use(
     try {
       const { refresh: refreshToken } = readScopedCustomerTokens()
       if (!refreshToken) {
-        throw new Error('No refresh token')
+        // A 401 with no refresh token is not a refresh failure. Guest checkout
+        // returns 401 when sign-in is required, and an expired session with no
+        // refresh token must surface that 401 instead of "No refresh token".
+        processQueue(error, null)
+        const sentAuth = !!originalRequest.headers?.Authorization
+        if (sentAuth) clearAuthAndRedirect()
+        return Promise.reject(error)
       }
 
       // Ensure vendor + BU context is sent with refresh request

@@ -150,13 +150,22 @@ function applyLegacySignIn(
   return { ...map, [SIGN_IN_MANDATORY_FIELD]: readLegacySignInMandatory(settings) }
 }
 
+/** When assignment is unknown, use the only saved website template's display fields. */
+export function soleDisplayFieldsTemplateId(
+  settings?: Record<string, unknown> | null,
+): string | null {
+  const keys = Object.keys(readDisplayFieldsByTemplate(settings))
+  return keys.length === 1 ? keys[0] : null
+}
+
 export function resolveTemplateDisplayFieldsFromSettings(
   settings: Record<string, unknown> | null | undefined,
   templateId: string | null | undefined,
 ): TemplateDisplayFields {
   const defaults = createDefaultTemplateDisplayFields()
   const global = settings?.display_fields as Partial<TemplateDisplayFields> | undefined
-  if (!templateId?.trim()) {
+  const resolvedTemplateId = templateId?.trim() || soleDisplayFieldsTemplateId(settings)
+  if (!resolvedTemplateId) {
     return {
       product: applyLegacySignIn(
         mergeDisplayFieldMap(PRODUCT_DISPLAY_FIELD_DEFS, global?.product, defaults.product),
@@ -171,7 +180,7 @@ export function resolveTemplateDisplayFieldsFromSettings(
     }
   }
   const byTemplate = readDisplayFieldsByTemplate(settings)
-  const templateEntry = byTemplate[templateId.trim()]
+  const templateEntry = byTemplate[resolvedTemplateId]
   return {
     product: applyLegacySignIn(
       mergeDisplayFieldMap(

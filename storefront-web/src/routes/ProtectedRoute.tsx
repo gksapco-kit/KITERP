@@ -5,7 +5,7 @@ import { useVendor } from '@/contexts/VendorContext'
 import { useCustomerMe } from '@/hooks/useStore'
 import { useEffectiveBranch } from '@/hooks/useEffectiveVendor'
 import { useBranch } from '@/contexts/BranchContext'
-import { useIsCustomerLoggedIn } from '@/hooks/useAuthHydrated'
+import { useHasActiveCustomerSession } from '@/hooks/useAuthHydrated'
 import { PageLoading } from '@/components/common/Loading'
 
 function sameId(a?: string | null, b?: string | null): boolean {
@@ -35,7 +35,7 @@ export default function ProtectedRoute({ children }: { children: React.ReactNode
   const { storePath, vendor } = useVendor()
   const branch = useEffectiveBranch()
   const { loading: branchLoading } = useBranch()
-  const { ready: authReady, isLoggedIn } = useIsCustomerLoggedIn()
+  const { ready: authReady, hasSession: isLoggedIn } = useHasActiveCustomerSession()
   const { isAuthenticated, customer, logout } = useAuthStore()
   const { isLoading: meLoading, isError: meIsError, isFetching: meFetching, data: me } = useCustomerMe()
 

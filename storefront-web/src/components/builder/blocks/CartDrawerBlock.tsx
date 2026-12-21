@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ShoppingCart, X } from 'lucide-react'
 import { useCartStore } from '@/stores/cartStore'
-import { useAuthStore } from '@/stores/authStore'
+import { useHasActiveCustomerSession } from '@/hooks/useAuthHydrated'
 import {
   useCart,
   useUpdateCartItem,
@@ -54,7 +54,7 @@ export default function CartDrawerBlock({ style, props, liveItems, blockId }: Pr
   const showTitle = !isBlockFieldHidden(props, 'title') && (title || isEditorCanvas)
 
   const { cart } = useCartStore()
-  const { isAuthenticated } = useAuthStore()
+  const { hasSession: isAuthenticated } = useHasActiveCustomerSession()
   useCart()
   const updateItem = useUpdateCartItem()
   const removeItem = useRemoveCartItem()

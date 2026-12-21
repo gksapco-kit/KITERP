@@ -735,6 +735,16 @@ export function useStoreBridgeCheckout() {
         leavingForConfirmation = true
         return { ok: true, orderId }
       } catch (err) {
+        if (isAxiosError(err) && err.response?.status === 401) {
+          const signInMessage = checkoutIntentKind === 'booking'
+            ? 'Please sign in to confirm your booking.'
+            : 'Please sign in to place your order.'
+          navigate(storePath('/login'), { state: { from: storePath('/checkout') } })
+          return {
+            ok: false,
+            error: extractApiError(err, signInMessage),
+          }
+        }
         return {
           ok: false,
           error: extractApiError(

@@ -11,7 +11,8 @@ import {
   useChangeCartVariant,
 } from '@/hooks/useStore'
 import { useAuthStore } from '@/stores/authStore'
-import { useIsCustomerLoggedIn } from '@/hooks/useAuthHydrated'
+import { useHasActiveCustomerSession } from '@/hooks/useAuthHydrated'
+import { useAssignedStorefrontTemplatePending } from '@/hooks/useAssignedStorefrontTemplateId'
 import { useBranch } from '@/contexts/BranchContext'
 import { useVendor } from '@/contexts/VendorContext'
 import { useBuilderSiteCheckoutTheme } from '@/hooks/useBuilderSiteCheckoutTheme'
@@ -33,7 +34,8 @@ export default function CartPage() {
   const { vendorSlug, vendor, displayFields, isLoading: vendorLoading } = useVendor()
   const navigate = useNavigate()
   const { isAuthenticated } = useAuthStore()
-  const { isLoggedIn } = useIsCustomerLoggedIn()
+  const { ready: authReady, hasSession } = useHasActiveCustomerSession()
+  const templatePending = useAssignedStorefrontTemplatePending()
   const { data: storeInfo } = useStoreInfo()
   const { data: cart, isLoading } = useCart()
   const updateItem = useUpdateCartItem()
@@ -55,7 +57,8 @@ export default function CartPage() {
     : false
 
   const handleProceedToCheckout = () => {
-    if (!vendorLoading && requireSignIn && !isLoggedIn) {
+    if (!authReady || vendorLoading || templatePending) return
+    if (requireSignIn && !hasSession) {
       toast.info('Please sign in to continue to checkout')
       navigate(storePath('/login'), { state: { from: storePath('/checkout') } })
       return
@@ -267,7 +270,7 @@ export default function CartPage() {
                     Increase {belowMinLine.name} to the minimum order quantity before checkout.
                   </p>
                 )}
-                {requireSignIn && !isLoggedIn && (
+                {requireSignIn && !hasSession && (
                   <p className="mt-2 text-center text-xs text-muted-foreground">
                     <Link to={storePath('/login')} state={{ from: storePath('/checkout') }} className="font-medium text-primary hover:underline">
                       Sign in

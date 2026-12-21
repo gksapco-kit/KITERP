@@ -6,6 +6,7 @@ import { useHasActiveCustomerSession } from '@/hooks/useAuthHydrated'
 import { useVendor } from '@/contexts/VendorContext'
 import { proceedSubscribeToCheckout } from '@/lib/subscribeCheckout'
 import { isSignInMandatoryForCatalog } from '@/lib/storefrontDisplayFields'
+import { useAssignedStorefrontTemplatePending } from '@/hooks/useAssignedStorefrontTemplateId'
 import { useQueryClient } from '@tanstack/react-query'
 import { AvailabilityCalendar, TimeSlotPicker } from '@/kit/bookings/AvailabilityCalendar'
 import { GroupBookingFlow, RecurringBookingFlow, WaitlistFlow } from '@/kit/bookings/BookingFlows'
@@ -27,7 +28,8 @@ export default function ServiceBookingPage() {
   const { storePath, vendorSlug, vendor, displayFields } = useVendor()
   const navigate = useNavigate()
   const { customer } = useAuthStore()
-  const { hasSession } = useHasActiveCustomerSession()
+  const { ready: authReady, hasSession } = useHasActiveCustomerSession()
+  const templatePending = useAssignedStorefrontTemplatePending()
   const requireSignIn = vendor
     ? isSignInMandatoryForCatalog(
         displayFields.service,
@@ -78,6 +80,12 @@ export default function ServiceBookingPage() {
   const [phone, setPhone] = useState(customer?.phone ?? '')
   const [notes, setNotes] = useState('')
   const [confirmed, setConfirmed] = useState(false)
+
+  useEffect(() => {
+    if (!authReady || templatePending || !requireSignIn || hasSession) return
+    toast.info('Please sign in to continue to checkout')
+    navigate(storePath('/login'), { state: { from: storePath('/checkout') }, replace: true })
+  }, [authReady, templatePending, requireSignIn, hasSession, navigate, storePath])
   const [bookingMode, setBookingMode] = useState<'single' | 'group' | 'recurring' | 'waitlist'>('single')
 
   // Changing plan may change the weekly schedule — clear a date/slot picked under the old plan.
@@ -109,7 +117,7 @@ export default function ServiceBookingPage() {
     return closed
   }, [planAvailability])
 
-  if (isLoading) {
+  if (isLoading || !authReady || templatePending || needsSignIn) {
     return (
       <div className="flex justify-center py-20">
         <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />

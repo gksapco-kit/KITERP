@@ -16,6 +16,7 @@ import { useBuilderSiteCheckoutTheme } from '@/hooks/useBuilderSiteCheckoutTheme
 import { useCompletePendingBuyNow } from '@/hooks/useCompletePendingBuyNow'
 import { useCompletePendingCheckoutIntent } from '@/hooks/useCompletePendingCheckoutIntent'
 import { isSignInMandatoryForCart } from '@/lib/storefrontDisplayFields'
+import { useAssignedStorefrontTemplatePending } from '@/hooks/useAssignedStorefrontTemplateId'
 import { useHasActiveCustomerSession } from '@/hooks/useAuthHydrated'
 import { peekPendingCheckoutIntent } from '@/lib/pendingCheckoutIntent'
 import { useCartStore } from '@/stores/cartStore'
@@ -45,6 +46,7 @@ export default function Checkout() {
   const { vendor, vendorSlug, displayFields, isLoading: vendorLoading } = useVendor()
   const location = useLocation()
   const { ready: authReady, hasSession } = useHasActiveCustomerSession()
+  const templatePending = useAssignedStorefrontTemplatePending()
   const loginRedirectedRef = useRef(false)
   const { completing: completingBuyNow } = useCompletePendingBuyNow()
   const { completing: completingCheckoutIntent } = useCompletePendingCheckoutIntent()
@@ -85,10 +87,10 @@ export default function Checkout() {
   const allowGuest = !requireSignIn
 
   useEffect(() => {
-    if (!authReady || vendorLoading || !requireSignIn || hasSession || loginRedirectedRef.current) return
+    if (!authReady || vendorLoading || templatePending || !requireSignIn || hasSession || loginRedirectedRef.current) return
     loginRedirectedRef.current = true
     navigate(storePath('/login'), { state: { from: storePath('/checkout') }, replace: true })
-  }, [authReady, vendorLoading, requireSignIn, hasSession, navigate, storePath])
+  }, [authReady, vendorLoading, templatePending, requireSignIn, hasSession, navigate, storePath])
 
   // Precedence: URL param (QA/demo) > wb_site style_config (website builder)
   //             > vendor theme_config > theme.css default
@@ -102,7 +104,7 @@ export default function Checkout() {
 
   // Wait for auth, vendor settings, and cart lines so product vs service
   // "Sign in mandatory" checkboxes are applied to the actual items.
-  if (!authReady || vendorLoading) {
+  if (!authReady || vendorLoading || templatePending) {
     return (
       <div className="checkout-root relative min-h-[70vh]" style={checkoutTheme}>
         <CheckoutPageSkeleton />
@@ -124,6 +126,14 @@ export default function Checkout() {
     )
   }
 
+  if (requireSignIn && !hasSession) {
+    return (
+      <div className="checkout-root relative min-h-[70vh]" style={checkoutTheme}>
+        <CheckoutPageSkeleton />
+      </div>
+    )
+  }
+
   if (!cart?.items?.length && !localCart?.items?.length && !pendingIntent?.cartItem) {
     return (
       <div className="flex flex-col items-center justify-center py-20 gap-4">
@@ -131,14 +141,6 @@ export default function Checkout() {
         <a href={storePath('/products')} className="ck-btn-primary no-underline" style={{ width: 'auto', padding: '12px 24px' }}>
           Continue shopping
         </a>
-      </div>
-    )
-  }
-
-  if (requireSignIn && !hasSession) {
-    return (
-      <div className="checkout-root relative min-h-[70vh]" style={checkoutTheme}>
-        <CheckoutPageSkeleton />
       </div>
     )
   }

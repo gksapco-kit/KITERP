@@ -8,6 +8,8 @@ import {
 import {
   createDefaultTemplateDisplayFields,
   resolveTemplateDisplayFieldsFromSettings,
+  soleDisplayFieldsTemplateId,
+  SIGN_IN_MANDATORY_FIELD,
   type TemplateDisplayFields,
 } from '@/lib/storefrontDisplayFields'
 
@@ -30,20 +32,23 @@ export function StorefrontDisplayFieldsBridge({ children }: { children: ReactNod
     branchCode,
     loading,
   )
-  const templateId = useMemo(
-    () => resolveAssignedStorefrontTemplateId(parent.vendor?.settings, branches, branchCode, {
+  const templateId = useMemo(() => {
+    const assigned = resolveAssignedStorefrontTemplateId(parent.vendor?.settings, branches, branchCode, {
       branchesLoading: loading,
-    }),
-    [parent.vendor?.settings, branches, branchCode, loading],
-  )
-  const displayFields = useMemo(
-    () => (
-      templatePending
-        ? PENDING_DISPLAY_FIELDS
-        : resolveTemplateDisplayFieldsFromSettings(parent.vendor?.settings, templateId)
-    ),
-    [parent.vendor?.settings, templateId, templatePending],
-  )
+    })
+    if (assigned) return assigned
+    return soleDisplayFieldsTemplateId(parent.vendor?.settings)
+  }, [parent.vendor?.settings, branches, branchCode, loading])
+  const displayFields = useMemo(() => {
+    const resolved = resolveTemplateDisplayFieldsFromSettings(parent.vendor?.settings, templateId)
+    if (!templatePending) return resolved
+    // Keep badges hidden until the unit is known, but keep the sign-in rule.
+    // Otherwise a guest can open checkout before branches finish loading.
+    return {
+      product: { ...PENDING_DISPLAY_FIELDS.product, [SIGN_IN_MANDATORY_FIELD]: resolved.product[SIGN_IN_MANDATORY_FIELD] },
+      service: { ...PENDING_DISPLAY_FIELDS.service, [SIGN_IN_MANDATORY_FIELD]: resolved.service[SIGN_IN_MANDATORY_FIELD] },
+    }
+  }, [parent.vendor?.settings, templateId, templatePending])
   const value = useMemo(
     () => ({ ...parent, displayFields }),
     [parent, displayFields],

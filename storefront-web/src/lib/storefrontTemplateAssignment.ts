@@ -131,7 +131,14 @@ export function resolveAssignedStorefrontTemplateId(
   }
 
   if (options?.branchesLoading) return null
-  return templateIdForBranch(vendorSettings, stores, branchCode)
+  const matched = templateIdForBranch(vendorSettings, stores, branchCode)
+  if (matched) return matched
+  // Stale ?branch= / sticky code from another site must not drop this unit's template.
+  const fallbackCode = defaultBranchCode(stores)
+  if (fallbackCode && branchKey(fallbackCode) !== explicit) {
+    return templateIdForBranch(vendorSettings, stores, fallbackCode)
+  }
+  return resolveSingleFrontTemplateId(vendorSettings)
 }
 
 /**
