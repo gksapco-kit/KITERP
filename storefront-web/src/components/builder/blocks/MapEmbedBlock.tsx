@@ -2,6 +2,7 @@ import { ExternalLink, MapPin, Navigation } from 'lucide-react'
 import type { PublicSite, StyleConfig, LiveItem } from '@/blocks/registry'
 import { BuilderTextField } from '@/components/builder/BuilderTextField'
 import { useBuilderCanvas } from '@/contexts/BuilderCanvasContext'
+import { useBranch } from '@/contexts/BranchContext'
 import { useEffectiveVendor } from '@/hooks/useEffectiveVendor'
 import { resolveBusinessContactAddress } from '@/lib/businessContact'
 import { builderSectionContainerWithMax } from '@/lib/builderSectionLayout'
@@ -29,6 +30,12 @@ function placeCardCopy(address: string): { title: string; detail: string } {
   return { title: parts[0], detail: parts.slice(1).join(', ') }
 }
 
+function selectedBranchAddress(branch: { address?: { street?: string; city?: string; state?: string; pincode?: string } } | null): string {
+  const address = branch?.address
+  if (!address) return ''
+  return [address.street, address.city, address.state, address.pincode].map(part => part?.trim()).filter(Boolean).join(', ')
+}
+
 function readMapCoord(raw: unknown): number | null {
   if (typeof raw === 'number' && Number.isFinite(raw)) return raw
   if (typeof raw === 'string' && raw.trim()) {
@@ -42,6 +49,7 @@ export default function MapEmbedBlock({ style, props, liveItems, blockId }: Prop
   const builderCanvas = useBuilderCanvas()
   const isEditorCanvas = builderCanvas?.isEditorCanvas && !!blockId
   const vendor = useEffectiveVendor()
+  const { branchCode, selectedBranch } = useBranch()
 
   const title = resolveBlockTextField(props, 'title', {
     fallback: () => (isEditorCanvas ? null : 'Find Us'),
@@ -50,25 +58,23 @@ export default function MapEmbedBlock({ style, props, liveItems, blockId }: Prop
   const addressHidden = isBlockFieldHidden(props, 'address')
   // Prefer the address typed on this map block; only fall back to business settings when unset.
   const blockAddress = typeof props.address === 'string' ? props.address.trim() : ''
+  // A chosen header location wins over the address typed on the block, so the
+  // map follows the dropdown instead of staying on the first centre.
+  const pickedAddress = !isEditorCanvas && branchCode ? selectedBranchAddress(selectedBranch) : ''
   const address = addressHidden
     ? null
-    : (blockAddress || resolveBusinessContactAddress(undefined, profile, vendor) || null)
+    : (pickedAddress || blockAddress || resolveBusinessContactAddress(undefined, profile, vendor) || null)
 
   const blockLat = readMapCoord(props.lat)
   const blockLng = readMapCoord(props.lng)
   const hasBlockPin = blockLat != null && blockLng != null
-  // Do not keep showing the business-unit pin (e.g. store HQ) when the user set a different
-  // address on this block — use Google Maps with that address until Find saves coordinates.
-  const lat = hasBlockPin
-    ? blockLat
-    : blockAddress
-      ? null
-      : readMapCoord(profile?.meta?.latitude)
-  const lng = hasBlockPin
-    ? blockLng
-    : blockAddress
-      ? null
-      : readMapCoord(profile?.meta?.longitude)
+  const pinnedToTypedAddress = !pickedAddress && (hasBlockPin || !!blockAddress)
+  const lat = pinnedToTypedAddress
+    ? (hasBlockPin ? blockLat : null)
+    : readMapCoord(profile?.meta?.latitude)
+  const lng = pinnedToTypedAddress
+    ? (hasBlockPin ? blockLng : null)
+    : readMapCoord(profile?.meta?.longitude)
 
   const mapSrc = lat != null && lng != null
     ? `https://www.openstreetmap.org/export/embed.html?bbox=${lng - 0.01},${lat - 0.01},${lng + 0.01},${lat + 0.01}&layer=mapnik&marker=${lat},${lng}`

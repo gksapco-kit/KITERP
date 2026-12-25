@@ -1785,6 +1785,8 @@ export default function DashboardLayout() {
   })
 
   const [confirmToggle, setConfirmToggle] = useState<{ id: string; name: string; targetIsOpen: boolean } | null>(null)
+  const confirmToggleRef = useRef(confirmToggle)
+  confirmToggleRef.current = confirmToggle
   const [confirmInput, setConfirmInput] = useState('')
 
   const openStorePicker = () => {
@@ -1853,6 +1855,7 @@ export default function DashboardLayout() {
   useEffect(() => {
     if (!storePickerOpen) return
     const onPointerDown = (e: PointerEvent) => {
+      if (confirmToggleRef.current) return
       const t = e.target
       if (!(t instanceof Node)) return
       if (storePickerRef.current?.contains(t) || storePickerMenuRef.current?.contains(t)) return
@@ -2994,7 +2997,10 @@ export default function DashboardLayout() {
               type="button"
               aria-label="Close business unit menu"
               className="fixed inset-0 z-[99] bg-black/20 sm:bg-transparent sm:pointer-events-none"
-              onClick={() => setStorePickerOpen(false)}
+              onClick={() => {
+                if (confirmToggleRef.current) return
+                setStorePickerOpen(false)
+              }}
             />
             <div
               ref={storePickerMenuRef}
@@ -3166,23 +3172,33 @@ export default function DashboardLayout() {
         </div>
             </div>
 
-            {/* ── Open / Closed confirmation dialog ── */}
-            {confirmToggle && (() => {
-              const keyword = confirmToggle.targetIsOpen ? 'open' : 'close'
-              const matched = confirmInput.trim().toLowerCase() === keyword
-              return (
+          </>,
+          document.body,
+        )
+      : null
+
+  const statusConfirmDialog =
+    confirmToggle
+      ? createPortal(
+          (() => {
+            const keyword = confirmToggle.targetIsOpen ? 'open' : 'close'
+            const matched = confirmInput.trim().toLowerCase() === keyword
+            return (
                 <>
                   <div
-                    className="fixed inset-0 z-[101] bg-black/40"
-                    onClick={() => setConfirmToggle(null)}
+                    className="fixed inset-0 z-[200] bg-black/40"
+                    onMouseDown={(e) => e.preventDefault()}
                   />
                   <div
-                    className="fixed left-1/2 top-1/2 z-[102] w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-card p-5 shadow-2xl"
-                    onClick={(e) => e.stopPropagation()}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="store-status-confirm-title"
+                    className="fixed left-1/2 top-1/2 z-[201] w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-card p-5 shadow-2xl"
+                    onMouseDown={(e) => e.stopPropagation()}
                   >
                     <div className="mb-3 flex items-start justify-between gap-2">
                       <div>
-                        <p className="text-sm font-semibold text-foreground">Confirm status change</p>
+                        <p id="store-status-confirm-title" className="text-sm font-semibold text-foreground">Confirm status change</p>
                         <p className="mt-0.5 text-xs text-muted-foreground leading-snug">
                           You are about to mark <span className="font-medium text-foreground">{confirmToggle.name}</span> as{' '}
                           <span className={cn('font-semibold', confirmToggle.targetIsOpen ? 'text-emerald-600' : 'text-rose-600')}>
@@ -3247,9 +3263,8 @@ export default function DashboardLayout() {
                     </div>
                   </div>
                 </>
-              )
-            })()}
-          </>,
+            )
+          })(),
           document.body,
         )
       : null
@@ -4577,6 +4592,7 @@ export default function DashboardLayout() {
                   />
                 </button>
                 {storePickerMenu}
+                {statusConfirmDialog}
               </div>
 
               <button

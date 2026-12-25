@@ -21,11 +21,6 @@ import {
 } from '@/lib/branchMatching'
 import { noteStickyBranch, readStickyBranch } from '@/lib/stickyBranch'
 
-/** Employee HR links keep ?branch= so outlet-pinned login still matches the unit. */
-function keepsBranchInAddressBar(pathname: string): boolean {
-  return /(^|\/)hr(\/|$)/.test(pathname)
-}
-
 export type BranchContextValue = {
   branches: StoreLocation[]
   branchCode: string | null
@@ -86,23 +81,18 @@ export function BranchProvider({ children }: { children: ReactNode }) {
   const [branchesLoaded, setBranchesLoaded] = useState(false)
 
   const urlBranch = searchParams.get('branch')?.trim() || null
-  const draftEmbed = searchParams.get('draft_embed') === '1'
   const [heldBranch, setHeldBranch] = useState<string | null>(null)
   const branchCode = urlBranch || heldBranch || readStickyBranch()
 
-  // Remember ?branch= and drop it from customer URLs so the address bar stays
-  // /vendor-slug (and /about, /products, …) while this unit stays selected.
+  // Keep ?branch= in the address bar. Stripping it made the location menu
+  // look like it did nothing: the page URL never changed and the short label
+  // for two similarly named centres stayed the same.
   useLayoutEffect(() => {
     if (!urlBranch) return
     setHeldBranch(urlBranch)
     noteStickyBranch(urlBranch)
     if (vendorSlug) writeSavedBranch(vendorSlug, urlBranch)
-    if (draftEmbed || keepsBranchInAddressBar(location.pathname)) return
-    const next = new URLSearchParams(searchParams)
-    next.delete('branch')
-    const qs = next.toString()
-    navigate(`${location.pathname}${qs ? `?${qs}` : ''}${location.hash}`, { replace: true })
-  }, [urlBranch, draftEmbed, vendorSlug, location.pathname, location.hash, navigate, searchParams])
+  }, [urlBranch, vendorSlug])
 
   useEffect(() => {
     void qc.invalidateQueries({
@@ -216,10 +206,11 @@ export function BranchProvider({ children }: { children: ReactNode }) {
       setHeldBranch(trimmed)
       noteStickyBranch(trimmed)
       if (vendorSlug) writeSavedBranch(vendorSlug, trimmed)
-      if (!searchParams.get('branch') || keepsBranchInAddressBar(location.pathname)) return
       const next = new URLSearchParams(searchParams)
-      next.delete('branch')
+      if (trimmed) next.set('branch', trimmed)
+      else next.delete('branch')
       const qs = next.toString()
+      if (qs === searchParams.toString()) return
       navigate(`${location.pathname}${qs ? `?${qs}` : ''}${location.hash}`, { replace: true })
     },
     [location.hash, location.pathname, navigate, searchParams, vendorSlug],

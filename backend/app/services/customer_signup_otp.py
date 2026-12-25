@@ -115,11 +115,74 @@ async def otp_get(
     channel: str,
     contact_key: str,
 ) -> dict | None:
+    entries = await otp_entries(vendor_id, store_id, channel, contact_key)
+    return entries[0][1] if entries else None
+
+
+async def otp_entries(
+    vendor_id: UUID,
+    store_id: Optional[UUID],
+    channel: str,
+    contact_key: str,
+    extra_store_ids: Optional[list[UUID]] = None,
+) -> list[tuple[Optional[UUID], dict]]:
+    """Every saved code for this contact, across centres and the vendor-wide key.
+
+    A newer code can live on one centre while verify runs with another centre
+    selected. Callers must look at all of them, not the first hit.
+    """
+    scopes: list[Optional[UUID]] = []
     for scope in _otp_scopes(store_id):
+        if scope not in scopes:
+            scopes.append(scope)
+    for scope in extra_store_ids or []:
+        if scope not in scopes:
+            scopes.append(scope)
+    if None not in scopes:
+        scopes.append(None)
+
+    found: list[tuple[Optional[UUID], dict]] = []
+    for scope in scopes:
         entry = await _otp_read(_redis_key(vendor_id, scope, channel, contact_key))
         if entry:
-            return entry
-    return None
+            found.append((scope, entry))
+    return found
+
+
+async def _vendor_store_ids(db: AsyncSession, vendor_id: UUID) -> list[UUID]:
+    from sqlalchemy import select
+
+    from app.models.store import Store
+
+    rows = await db.execute(select(Store.id).where(Store.vendor_id == vendor_id, Store.is_active == True))
+    return list(rows.scalars().all())
+
+
+def phone_lookup_keys(phone: str) -> list[str]:
+    """Digit keys that must match between send and verify.
+
+    The same mobile can arrive as 9876543210, +91…, or 91…, and a multi-centre
+    storefront may switch the business unit between those two requests.
+    """
+    from app.services.sms_service import normalize_e164
+
+    normalized = normalize_e164(phone or "")
+    full = phone_key(normalized or phone)
+    keys: list[str] = []
+
+    def add(key: str) -> None:
+        if key and len(key) >= 10 and key not in keys:
+            keys.append(key)
+
+    add(full)
+    add(phone_key(phone))
+    if len(full) >= 10:
+        add(full[-10:])
+    if full.startswith("91") and len(full) == 12:
+        add(full[2:])
+    elif len(full) == 10 and full[0] in "6789":
+        add(f"91{full}")
+    return keys
 
 
 async def otp_pop(
@@ -226,10 +289,16 @@ async def send_customer_signup_otp(
             send_error_fallback="Could not send SMS to this number. Check the number and try again.",
         )
 
-    if otp_result.via_verify and otp_result.sent:
-        await otp_set(vendor_id, store_id, channel, contact, {"verify": True, "expires_at": expires})
-    else:
-        await otp_set(vendor_id, store_id, channel, contact, {"code": code, "expires_at": expires})
+    entry = (
+        {"verify": True, "expires_at": expires}
+        if otp_result.via_verify and otp_result.sent
+        else {"code": code, "expires_at": expires}
+    )
+    # Phone: write every format (10-digit and 91…) so verify finds this send
+    # even if the centre header changed.
+    contacts = phone_lookup_keys(destination) if channel == "phone" else [contact]
+    for contact_key in contacts or [contact]:
+        await otp_set(vendor_id, store_id, channel, contact_key, entry)
 
     return {
         "sent": True,
@@ -247,6 +316,7 @@ async def verify_customer_signup_otp(
     email: Optional[str],
     phone: Optional[str],
     code: str,
+    db: Optional[AsyncSession] = None,
 ) -> None:
     """Validate and consume the signup OTP for this vendor/BU contact."""
     from app.services.phone_otp_service import OtpService
@@ -266,22 +336,7 @@ async def verify_customer_signup_otp(
             candidates.append(("email", ek, ek))
     if phone:
         phone_norm = normalize_e164(phone)
-        pk = phone_key(phone_norm)
-        # Try E.164 digits and common variants so app/web formatting mismatches still verify.
-        phone_keys: list[str] = []
-        for key in (pk, phone_key(phone), pk[-10:] if len(pk) >= 10 else ""):
-            if key and len(key) >= 10 and key not in phone_keys:
-                phone_keys.append(key)
-        # Also try with/without leading 91 for Indian mobiles.
-        if pk.startswith("91") and len(pk) == 12:
-            local = pk[2:]
-            if local not in phone_keys:
-                phone_keys.append(local)
-        elif len(pk) == 10 and pk[0] in "6789":
-            with_cc = f"91{pk}"
-            if with_cc not in phone_keys:
-                phone_keys.append(with_cc)
-        for key in phone_keys:
+        for key in phone_lookup_keys(phone):
             candidates.append(("phone", key, phone_norm or phone))
 
     if not candidates:
@@ -291,7 +346,10 @@ async def verify_customer_signup_otp(
         )
 
     now = datetime.now(timezone.utc)
-    last_detail = "Invalid or expired OTP. Request a new code and try again."
+    saw_entry = False
+    saw_mismatch = False
+    phone_keys = [contact for channel, contact, _dest in candidates if channel == "phone"]
+    extra_stores = await _vendor_store_ids(db, vendor_id) if db is not None else []
 
     seen: set[tuple[str, str]] = set()
     for channel, contact, destination in candidates:
@@ -300,29 +358,42 @@ async def verify_customer_signup_otp(
             continue
         seen.add(dedupe)
 
-        entry = await otp_get(vendor_id, store_id, channel, contact)
-        if not entry:
-            continue
-        exp = entry.get("expires_at")
-        if exp and exp.tzinfo is None:
-            exp = exp.replace(tzinfo=timezone.utc)
-        if exp and exp < now:
-            await otp_pop(vendor_id, store_id, channel, contact)
-            last_detail = "OTP has expired — request a new code"
-            continue
-
-        if entry.get("verify"):
-            check = await OtpService().verify_otp(
-                destination, otp, channel=("email" if channel == "email" else "sms"),
-            )
-            if not check.approved:
-                last_detail = "Invalid or expired OTP"
+        for scope, entry in await otp_entries(
+            vendor_id, store_id, channel, contact, extra_store_ids=extra_stores,
+        ):
+            saw_entry = True
+            exp = entry.get("expires_at")
+            if exp and exp.tzinfo is None:
+                exp = exp.replace(tzinfo=timezone.utc)
+            if exp and exp < now:
+                await _otp_delete(_redis_key(vendor_id, scope, channel, contact))
                 continue
-        elif str(entry.get("code") or "").strip() != otp:
-            last_detail = "Invalid or expired OTP"
-            continue
 
-        await otp_pop(vendor_id, store_id, channel, contact)
-        return
+            approved = False
+            if entry.get("verify"):
+                check = await OtpService().verify_otp(
+                    destination, otp, channel=("email" if channel == "email" else "sms"),
+                )
+                approved = bool(check.approved)
+            else:
+                stored = str(entry.get("code") or "").strip()
+                approved = len(stored) == 6 and stored == otp
 
-    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=last_detail)
+            if not approved:
+                saw_mismatch = True
+                continue
+
+            if channel == "phone":
+                for key in phone_keys:
+                    await otp_pop(vendor_id, store_id, channel, key)
+            else:
+                await otp_pop(vendor_id, store_id, channel, contact)
+            return
+
+    if saw_entry and not saw_mismatch:
+        detail = "OTP has expired — request a new code"
+    elif saw_mismatch:
+        detail = "Invalid or expired OTP"
+    else:
+        detail = "Invalid or expired OTP. Request a new code and try again."
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)

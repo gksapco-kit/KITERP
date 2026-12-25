@@ -12,6 +12,7 @@ import { buildHrEssLoginUrlForUnit, isHrEssLinkVisibleForStore } from '@/lib/hrS
 import { readHrModuleSettings } from '@/lib/hrModuleSettings'
 import { cn } from '@/lib/utils'
 import { useVendorStore } from '@/stores/vendorStore'
+import { useSidebarAppInstalled } from '@/hooks/useSidebarAppInstalled'
 
 type Props = {
   vendorSlug: string
@@ -84,6 +85,7 @@ function LinkRow({
   copyKey,
   copied,
   onCopy,
+  disabled,
 }: {
   /** Text shown in the row and copied to the clipboard. */
   href: string
@@ -96,6 +98,8 @@ function LinkRow({
   copyKey: CopyKey
   copied: CopyKey | null
   onCopy: (key: CopyKey, text: string) => void
+  /** When true, the address is shown but cannot be opened or copied. */
+  disabled?: boolean
 }) {
   const openHref = openHrefProp ?? href
   return (
@@ -110,16 +114,23 @@ function LinkRow({
             <span className="truncate text-xs text-muted-foreground">{hint}</span>
           ) : null}
         </p>
-        <a
-          href={openHref}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-0.5 block truncate font-mono text-xs text-blue-600 underline-offset-2 hover:text-blue-700 hover:underline"
-          title={href}
-        >
-          {href}
-        </a>
+        {disabled ? (
+          <p className="mt-0.5 block truncate font-mono text-xs text-muted-foreground line-through" title={href}>
+            {href}
+          </p>
+        ) : (
+          <a
+            href={openHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-0.5 block truncate font-mono text-xs text-blue-600 underline-offset-2 hover:text-blue-700 hover:underline"
+            title={href}
+          >
+            {href}
+          </a>
+        )}
       </div>
+      {disabled ? null : (
       <LinkActions
         copyKey={copyKey}
         copied={copied}
@@ -129,6 +140,7 @@ function LinkRow({
         copyLabel={`Copy ${label} link`}
         openLabel={`Open ${label}`}
       />
+      )}
     </div>
   )
 }
@@ -142,6 +154,7 @@ function MetaRow({
   copied,
   openHref,
   onCopy,
+  linksDisabled,
 }: {
   label: string
   value: string
@@ -153,6 +166,8 @@ function MetaRow({
   copied: CopyKey | null
   openHref: string
   onCopy: (key: CopyKey, text: string) => void
+  /** Hide open/copy when the customer store is turned off. */
+  linksDisabled?: boolean
 }) {
   const copyValue = copyValueProp ?? displayUrl ?? value
   return (
@@ -165,6 +180,11 @@ function MetaRow({
           {value}
         </code>
         {displayUrl && displayUrl !== value ? (
+          linksDisabled ? (
+            <p className="mt-0.5 block truncate font-mono text-xs text-muted-foreground line-through" title={displayUrl}>
+              {displayUrl}
+            </p>
+          ) : (
           <a
             href={openHref}
             target="_blank"
@@ -174,8 +194,10 @@ function MetaRow({
           >
             {displayUrl}
           </a>
+          )
         ) : null}
       </div>
+      {linksDisabled ? null : (
       <LinkActions
         copyKey={copyKey}
         copied={copied}
@@ -185,6 +207,7 @@ function MetaRow({
         copyLabel={`Copy ${label}`}
         openLabel={`Open ${label}`}
       />
+      )}
     </div>
   )
 }
@@ -203,6 +226,7 @@ export default function VendorStorefrontLinksCard({
   const slug = vendorSlug.trim()
   const [copied, setCopied] = useState<CopyKey | null>(null)
   const vendor = useVendorStore(s => s.vendor)
+  const websiteInstalled = useSidebarAppInstalled('website-management')
   const navigate = useNavigate()
   const extDomain = (vendor as any)?.external_domain_name
   const extEnabled = (vendor as any)?.external_domain_enabled
@@ -231,8 +255,9 @@ export default function VendorStorefrontLinksCard({
     }
   }
 
-  const storeHint =
-    outlet
+  const storeHint = !websiteInstalled
+    ? 'Unavailable while Website Management is uninstalled'
+    : outlet
       ? 'Opens this business unit on the customer storefront'
       : linkMode === 'single'
         ? 'Shared link for all units'
@@ -251,6 +276,7 @@ export default function VendorStorefrontLinksCard({
           copyKey="store"
           copied={copied}
           onCopy={copyText}
+          disabled={!websiteInstalled}
         />
         {hrUrl ? (
           <LinkRow
@@ -314,6 +340,7 @@ export default function VendorStorefrontLinksCard({
               copied={copied}
               openHref={storeUrl}
               onCopy={copyText}
+              linksDisabled={!websiteInstalled}
             />
           </div>
         ) : null}
@@ -339,6 +366,7 @@ export default function VendorStorefrontLinksCard({
             copied={copied}
             openHref={storeUrl}
             onCopy={copyText}
+            linksDisabled={!websiteInstalled}
           />
         </div>
       ) : null}

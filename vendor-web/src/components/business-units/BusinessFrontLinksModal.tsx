@@ -8,6 +8,7 @@ import {
   buildBusinessFrontLinkRows,
   formatAllBusinessFrontLinksForClipboard,
 } from '@/lib/hrStorefrontLinks'
+import { useSidebarAppInstalled } from '@/hooks/useSidebarAppInstalled'
 
 type Props = {
   open: boolean
@@ -27,6 +28,7 @@ function LinkRow({
   rowKey,
   copiedKey,
   onCopy,
+  disabled,
 }: {
   label: string
   sublabel: string
@@ -34,6 +36,7 @@ function LinkRow({
   rowKey: string
   copiedKey: string | null
   onCopy: (key: string, url: string) => void
+  disabled?: boolean
 }) {
   const isCopied = copiedKey === rowKey
   return (
@@ -41,16 +44,23 @@ function LinkRow({
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-foreground">{label}</p>
         <p className="text-xs text-muted-foreground">{sublabel}</p>
-        <a
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-1 block truncate font-mono text-xs text-primary underline-offset-2 hover:underline"
-          title={url}
-        >
-          {url}
-        </a>
+        {disabled ? (
+          <p className="mt-1 block truncate font-mono text-xs text-muted-foreground line-through" title={url}>
+            {url}
+          </p>
+        ) : (
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-1 block truncate font-mono text-xs text-primary underline-offset-2 hover:underline"
+            title={url}
+          >
+            {url}
+          </a>
+        )}
       </div>
+      {disabled ? null : (
       <div className="flex shrink-0 items-center gap-1">
         <button
           type="button"
@@ -72,12 +82,14 @@ function LinkRow({
           <ExternalLink className="h-3.5 w-3.5" />
         </a>
       </div>
+      )}
     </div>
   )
 }
 
 export function BusinessFrontLinksModal({ open, onClose, vendorSlug, stores, vendorSettings }: Props) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const websiteInstalled = useSidebarAppInstalled('website-management')
 
   const { storeRows, hrRows } = useMemo(
     () => buildBusinessFrontLinkRows(vendorSlug, stores, vendorSettings ?? undefined),
@@ -160,10 +172,11 @@ export function BusinessFrontLinksModal({ open, onClose, vendorSlug, stores, ven
                     key={row.id}
                     rowKey={row.id}
                     label={row.label}
-                    sublabel={row.sublabel}
+                    sublabel={websiteInstalled ? row.sublabel : 'Unavailable while Website Management is uninstalled'}
                     url={row.url}
                     copiedKey={copiedKey}
                     onCopy={copyOne}
+                    disabled={!websiteInstalled}
                   />
                 ))}
               </div>

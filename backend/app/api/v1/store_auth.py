@@ -100,6 +100,7 @@ async def register_customer(
         email=str(data.email) if data.email else None,
         phone=data.phone,
         code=data.otp_code,
+        db=db,
     )
     service = CustomerService(db)
     customer = await service.register(vendor_id, data, store_id=store_id)

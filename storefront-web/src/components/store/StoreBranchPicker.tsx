@@ -32,9 +32,13 @@ export function StoreBranchPicker({ className, compact = false }: Props) {
   // Hide only when loaded and a picker is not needed (single location, etc.).
   if (!loading && openBranches.length <= 1 && !isBranchClosed) return null
 
+  const selectedCode = selectedBranch?.code?.trim()
+  const selectedStreet = selectedBranch?.address?.street?.trim()
   const label = isBranchClosed
     ? 'Store Closed'
-    : selectedBranch?.name ?? (branchCode ? `Unit ${branchCode}` : 'All locations')
+    : selectedBranch
+      ? `${selectedCode ? `${selectedCode} · ` : ''}${selectedBranch.name}`
+      : (branchCode ? `Unit ${branchCode}` : 'All locations')
 
   return (
     <DropdownMenu>
@@ -44,11 +48,12 @@ export function StoreBranchPicker({ className, compact = false }: Props) {
           size="sm"
           className={cn(
             'h-8 gap-1.5 font-normal shrink-0',
-            compact ? 'max-w-[120px] px-2 text-xs' : 'max-w-[180px]',
+            compact ? 'max-w-[168px] px-2 text-xs' : 'max-w-[280px]',
             isBranchClosed && 'border-rose-300 text-rose-600 dark:border-rose-700 dark:text-rose-400',
             className,
           )}
           aria-label="Choose business unit or store"
+          title={selectedStreet ? `${label} — ${selectedStreet}` : label}
         >
           <MapPin className="h-3.5 w-3.5 shrink-0 opacity-70" />
           <span className="truncate">{label}</span>
@@ -61,7 +66,7 @@ export function StoreBranchPicker({ className, compact = false }: Props) {
             This store is currently closed.
           </div>
         )}
-        <DropdownMenuItem onClick={() => setBranchCode(null)}>All locations</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setBranchCode(null)}>All locations</DropdownMenuItem>
         {openBranches.map((b) => {
           const value = branchCodeForStore(b, branches)
           const selected =
@@ -71,7 +76,7 @@ export function StoreBranchPicker({ className, compact = false }: Props) {
           return (
           <DropdownMenuItem
             key={b.id}
-            onClick={() => setBranchCode(value)}
+            onSelect={() => setBranchCode(value)}
             className={cn(selected && 'bg-accent font-medium')}
           >
             <span className="truncate">{b.name}</span>

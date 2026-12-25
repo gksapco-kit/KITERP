@@ -1505,10 +1505,15 @@ async def vendor_signup_send_phone_otp(body: VendorSignupPhoneOtpSend, db: Async
             fallback="Could not send SMS to this number. Check the number and try again.",
         ),
     )
-    if otp_result.via_verify:
-        await _vendor_signup_otp_set("phone", key, {"verify": True, "expires_at": expires})
-    else:
-        await _vendor_signup_otp_set("phone", key, {"code": code, "expires_at": expires})
+    from app.services.customer_signup_otp import phone_lookup_keys
+
+    entry = (
+        {"verify": True, "expires_at": expires}
+        if otp_result.via_verify
+        else {"code": code, "expires_at": expires}
+    )
+    for phone_key in phone_lookup_keys(phone) or [key]:
+        await _vendor_signup_otp_set("phone", phone_key, entry)
     return {
         "sent": True,
         "channel": "phone",
@@ -1575,23 +1580,39 @@ async def vendor_signup(data: VendorSignupRequest, db: AsyncSession = Depends(ge
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Enter the 6-digit OTP sent to your phone",
             )
-        key = _vendor_signup_phone_key(phone)
-        entry = await _vendor_signup_otp_get("phone", key)
-        if not entry:
-            raise HTTPException(status_code=400, detail="Invalid or expired phone OTP")
-        exp = entry.get("expires_at")
-        if exp and exp < datetime.now(timezone.utc):
-            await _vendor_signup_otp_pop("phone", key)
-            raise HTTPException(status_code=400, detail="Phone OTP has expired — request a new code")
-        if entry.get("verify"):
-            from app.services.phone_otp_service import PhoneOtpService
+        from app.services.customer_signup_otp import phone_lookup_keys
+        from app.services.phone_otp_service import PhoneOtpService
 
-            check = await PhoneOtpService().verify_signup_otp(phone, otp)
-            if not check.approved:
-                raise HTTPException(status_code=400, detail="Invalid or expired phone OTP")
-        elif entry.get("code") != otp:
-            raise HTTPException(status_code=400, detail="Invalid or expired phone OTP")
-        await _vendor_signup_otp_pop("phone", key)
+        keys = phone_lookup_keys(phone) or [_vendor_signup_phone_key(phone)]
+        now = datetime.now(timezone.utc)
+        matched = False
+        expired_only = False
+        for key in keys:
+            entry = await _vendor_signup_otp_get("phone", key)
+            if not entry:
+                continue
+            exp = entry.get("expires_at")
+            if isinstance(exp, datetime) and exp.tzinfo is None:
+                exp = exp.replace(tzinfo=timezone.utc)
+            if exp and exp < now:
+                expired_only = True
+                await _vendor_signup_otp_pop("phone", key)
+                continue
+            if entry.get("verify"):
+                check = await PhoneOtpService().verify_signup_otp(phone, otp)
+                matched = bool(check.approved)
+            else:
+                matched = str(entry.get("code") or "").strip() == otp
+            if matched:
+                break
+            expired_only = False
+        if not matched:
+            raise HTTPException(
+                status_code=400,
+                detail="Phone OTP has expired — request a new code" if expired_only else "Invalid or expired phone OTP",
+            )
+        for key in keys:
+            await _vendor_signup_otp_pop("phone", key)
 
     if email and not phone:
         otp = (data.email_otp or "").strip()

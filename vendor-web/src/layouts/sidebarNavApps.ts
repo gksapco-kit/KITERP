@@ -69,10 +69,13 @@ export function loadEnabledSectionIds(
   }
 }
 
+export const SIDEBAR_APPS_CHANGED_EVENT = 'kiterp-sidebar-apps-changed'
+
 export function saveEnabledSectionIds(ids: string[], allSectionIds: string[], scope?: NavOrderScope | null) {
   try {
     const normalized = withPinned(ids, allSectionIds)
     localStorage.setItem(scopedKey(LS_ENABLED, scope), JSON.stringify(normalized))
+    window.dispatchEvent(new Event(SIDEBAR_APPS_CHANGED_EVENT))
   } catch {
     /* ignore quota / private mode */
   }

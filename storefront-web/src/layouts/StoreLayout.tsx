@@ -27,6 +27,7 @@ import { CustomerNotificationsBell } from '@/components/CustomerNotificationsBel
 import { useJourneyBeacon } from '@/hooks/useJourneyBeacon'
 import { BranchProvider, useBranch } from '@/contexts/BranchContext'
 import { useEffectiveVendor } from '@/hooks/useEffectiveVendor'
+import { isCustomerStoreOpen } from '@/lib/customerStoreAccess'
 import { notifyDraftPreviewParentRoute, notifyDraftPreviewHome, rememberDraftEmbedPreviewToken, recallDraftEmbedPreviewToken, storefrontPathToDraftEmbedRoute } from '@/lib/draftEmbedPreview'
 import { buildDraftCatalogEmbedStorePath, isDraftCatalogEmbedPath } from '@/lib/draftCatalogEmbed'
 import { StoreBranchPicker } from '@/components/store/StoreBranchPicker'
@@ -576,6 +577,24 @@ function StoreContent() {
         <main className="flex-1">
           <Outlet />
         </main>
+      </div>
+    )
+  }
+
+  const customerStoreClosed =
+    !isEmployeeHrArea && !isCustomerStoreOpen(vendor?.settings as Record<string, unknown> | undefined)
+
+  if (customerStoreClosed) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-center max-w-md px-4">
+          <Store className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+          <h1 className="text-2xl font-bold text-gray-900 mb-2">Store not available</h1>
+          <p className="text-gray-500 mb-6">
+            This customer store is turned off. The page cannot be opened until the business publishes it again.
+          </p>
+          <Link to="/"><Button size="lg">Back to Home</Button></Link>
+        </div>
       </div>
     )
   }

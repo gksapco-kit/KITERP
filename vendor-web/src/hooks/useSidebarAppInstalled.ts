@@ -1,6 +1,10 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAuthStore } from '@/stores/authStore'
-import { loadEnabledSectionIds, isPinnedSidebarSection } from '@/layouts/sidebarNavApps'
+import {
+  SIDEBAR_APPS_CHANGED_EVENT,
+  loadEnabledSectionIds,
+  isPinnedSidebarSection,
+} from '@/layouts/sidebarNavApps'
 import type { NavOrderScope } from '@/layouts/sidebarNavOrder'
 
 /**
@@ -10,6 +14,17 @@ import type { NavOrderScope } from '@/layouts/sidebarNavOrder'
 export function useSidebarAppInstalled(sectionId: string): boolean {
   const user = useAuthStore((s) => s.user)
   const vendorRole = useAuthStore((s) => s.user?.vendor_role)
+  const [revision, setRevision] = useState(0)
+
+  useEffect(() => {
+    const refresh = () => setRevision((n) => n + 1)
+    window.addEventListener(SIDEBAR_APPS_CHANGED_EVENT, refresh)
+    window.addEventListener('storage', refresh)
+    return () => {
+      window.removeEventListener(SIDEBAR_APPS_CHANGED_EVENT, refresh)
+      window.removeEventListener('storage', refresh)
+    }
+  }, [])
 
   return useMemo(() => {
     if (isPinnedSidebarSection(sectionId)) return true
@@ -20,5 +35,5 @@ export function useSidebarAppInstalled(sectionId: string): boolean {
     const roleKey = vendorRole?.role_id ?? vendorRole?.role ?? vendorRole?.role_name ?? 'member'
     const scope: NavOrderScope = { userId: user.id, roleKey: String(roleKey) }
     return loadEnabledSectionIds(['my-kit', sectionId], scope).includes(sectionId)
-  }, [sectionId, user?.id, vendorRole?.role_id, vendorRole?.role, vendorRole?.role_name])
+  }, [sectionId, user?.id, vendorRole?.role_id, vendorRole?.role, vendorRole?.role_name, revision])
 }
