@@ -36,6 +36,19 @@ def email_key(email: str) -> str:
     return (email or "").strip().lower()
 
 
+def parse_otp_expiry(value: object) -> datetime | None:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip().replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        parsed = datetime.strptime(text[:19], "%Y-%m-%dT%H:%M:%S")
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
 def _serialize(entry: dict) -> str:
     payload = dict(entry)
     exp = payload.get("expires_at")
@@ -44,12 +57,64 @@ def _serialize(entry: dict) -> str:
     return json.dumps(payload)
 
 
-def _deserialize(raw: str) -> dict:
+def _deserialize(raw: object) -> dict:
+    if isinstance(raw, bytes):
+        raw = raw.decode()
     data = json.loads(raw)
-    exp = data.get("expires_at")
-    if isinstance(exp, str):
-        data["expires_at"] = datetime.fromisoformat(exp.replace("Z", "+00:00"))
+    data["expires_at"] = parse_otp_expiry(data.get("expires_at"))
     return data
+
+
+async def _db_save_otp(key: str, raw_json: str, expires_at: datetime | None) -> None:
+    from sqlalchemy import text
+
+    from app.database import AsyncSessionLocal
+
+    if expires_at is None:
+        expires_at = datetime.now(timezone.utc) + timedelta(seconds=_OTP_TTL_SEC)
+    async with AsyncSessionLocal() as session:
+        await session.execute(
+            text("""
+                INSERT INTO signup_otp_cache (cache_key, payload, expires_at)
+                VALUES (:key, :payload, :expires_at)
+                ON CONFLICT (cache_key) DO UPDATE
+                SET payload = EXCLUDED.payload, expires_at = EXCLUDED.expires_at
+            """),
+            {"key": key, "payload": raw_json, "expires_at": expires_at},
+        )
+        await session.commit()
+
+
+async def _db_load_otp(key: str) -> dict | None:
+    from sqlalchemy import text
+
+    from app.database import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as session:
+        row = await session.execute(
+            text("""
+                SELECT payload FROM signup_otp_cache
+                WHERE cache_key = :key AND expires_at > NOW()
+            """),
+            {"key": key},
+        )
+        payload = row.scalar_one_or_none()
+    if not payload:
+        return None
+    return _deserialize(payload)
+
+
+async def _db_delete_otp(key: str) -> None:
+    from sqlalchemy import text
+
+    from app.database import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as session:
+        await session.execute(
+            text("DELETE FROM signup_otp_cache WHERE cache_key = :key"),
+            {"key": key},
+        )
+        await session.commit()
 
 
 def _otp_scopes(store_id: Optional[UUID]) -> list[Optional[UUID]]:
@@ -66,11 +131,16 @@ def _otp_scopes(store_id: Optional[UUID]) -> list[Optional[UUID]]:
 async def _otp_write(key: str, entry: dict) -> None:
     from app.database import redis_client
 
+    raw_json = _serialize(entry)
     if redis_client:
         try:
-            await redis_client.setex(key, _OTP_TTL_SEC, _serialize(entry))
+            await redis_client.setex(key, _OTP_TTL_SEC, raw_json)
         except Exception as e:
             logger.warning("Redis customer-signup OTP set failed: %s", e)
+    try:
+        await _db_save_otp(key, raw_json, parse_otp_expiry(entry.get("expires_at")))
+    except Exception as e:
+        logger.warning("DB customer-signup OTP set failed: %s", e)
     _memory_otp[key] = entry
 
 
@@ -84,6 +154,12 @@ async def _otp_read(key: str) -> dict | None:
                 return _deserialize(raw)
         except Exception as e:
             logger.warning("Redis customer-signup OTP get failed: %s", e)
+    try:
+        stored = await _db_load_otp(key)
+        if stored:
+            return stored
+    except Exception as e:
+        logger.warning("DB customer-signup OTP get failed: %s", e)
     return _memory_otp.get(key)
 
 
@@ -95,6 +171,10 @@ async def _otp_delete(key: str) -> None:
             await redis_client.delete(key)
         except Exception as e:
             logger.warning("Redis customer-signup OTP delete failed: %s", e)
+    try:
+        await _db_delete_otp(key)
+    except Exception as e:
+        logger.warning("DB customer-signup OTP delete failed: %s", e)
     _memory_otp.pop(key, None)
 
 
@@ -383,11 +463,16 @@ async def verify_customer_signup_otp(
                 saw_mismatch = True
                 continue
 
-            if channel == "phone":
-                for key in phone_keys:
-                    await otp_pop(vendor_id, store_id, channel, key)
-            else:
-                await otp_pop(vendor_id, store_id, channel, contact)
+            clear_scopes: list[Optional[UUID]] = []
+            for scope_id in list(_otp_scopes(store_id)) + list(extra_stores):
+                if scope_id not in clear_scopes:
+                    clear_scopes.append(scope_id)
+            if None not in clear_scopes:
+                clear_scopes.append(None)
+            keys_to_clear = phone_keys if channel == "phone" else [contact]
+            for key in keys_to_clear:
+                for scope_id in clear_scopes:
+                    await _otp_delete(_redis_key(vendor_id, scope_id, channel, key))
             return
 
     if saw_entry and not saw_mismatch:

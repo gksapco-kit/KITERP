@@ -87,6 +87,16 @@ async def _vendor_signup_otp_set(channel: str, key: str, entry: dict) -> None:
             )
         except Exception as e:
             logger.warning("Redis vendor-signup OTP set failed (%s): %s", channel, e)
+    try:
+        from app.services.customer_signup_otp import _db_save_otp, parse_otp_expiry
+
+        await _db_save_otp(
+            f"{prefix}{key}",
+            _serialize_vendor_signup_otp_entry(entry),
+            parse_otp_expiry(entry.get("expires_at")),
+        )
+    except Exception as e:
+        logger.warning("DB vendor-signup OTP set failed (%s): %s", channel, e)
     if channel == "phone":
         _vendor_signup_phone_otp[key] = entry
     else:
@@ -104,6 +114,14 @@ async def _vendor_signup_otp_get(channel: str, key: str) -> dict | None:
                 return _deserialize_vendor_signup_otp_entry(raw)
         except Exception as e:
             logger.warning("Redis vendor-signup OTP get failed (%s): %s", channel, e)
+    try:
+        from app.services.customer_signup_otp import _db_load_otp
+
+        stored = await _db_load_otp(f"{prefix}{key}")
+        if stored:
+            return stored
+    except Exception as e:
+        logger.warning("DB vendor-signup OTP get failed (%s): %s", channel, e)
     if channel == "phone":
         return _vendor_signup_phone_otp.get(key)
     return _vendor_signup_email_otp.get(key)
@@ -118,6 +136,12 @@ async def _vendor_signup_otp_pop(channel: str, key: str) -> None:
             await redis_client.delete(f"{prefix}{key}")
         except Exception as e:
             logger.warning("Redis vendor-signup OTP delete failed (%s): %s", channel, e)
+    try:
+        from app.services.customer_signup_otp import _db_delete_otp
+
+        await _db_delete_otp(f"{prefix}{key}")
+    except Exception as e:
+        logger.warning("DB vendor-signup OTP delete failed (%s): %s", channel, e)
     if channel == "phone":
         _vendor_signup_phone_otp.pop(key, None)
     else:

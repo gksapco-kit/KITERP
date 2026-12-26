@@ -46,6 +46,7 @@ from app.database import (
     ensure_user_contact_not_globally_unique,
     ensure_user_platform_staff_role_column,
     ensure_customer_verification_columns,
+    ensure_signup_otp_cache_table,
     ensure_customer_store_id_column,
     ensure_customer_sales_area_column,
     ensure_txn_store_id_columns,
@@ -123,6 +124,7 @@ async def lifespan(app: FastAPI):
         await ensure_purchase_requisition_schema()
         await ensure_user_contact_not_globally_unique()
         await ensure_user_platform_staff_role_column()
+        await ensure_signup_otp_cache_table()
         await ensure_customer_verification_columns()
         await ensure_customer_store_id_column()
         await ensure_txn_store_id_columns()

@@ -298,6 +298,21 @@ async def ensure_user_contact_not_globally_unique() -> None:
     logger.info("ensure_user_contact_not_globally_unique: user.email / user.phone indexes refreshed (non-unique)")
 
 
+async def ensure_signup_otp_cache_table() -> None:
+    """Shared OTP store so signup codes survive multiple API workers."""
+    if "postgresql" not in settings.DATABASE_URL.lower():
+        return
+    async with engine.begin() as conn:
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS signup_otp_cache (
+                cache_key VARCHAR(400) PRIMARY KEY,
+                payload TEXT NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL
+            )
+        """))
+    logger.info("ensure_signup_otp_cache_table: signup_otp_cache ready")
+
+
 async def ensure_customer_verification_columns() -> None:
     """Add customer password-reset OTP columns expected by the model."""
     if "postgresql" not in settings.DATABASE_URL.lower():
