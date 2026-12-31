@@ -100,7 +100,7 @@ export default function HtmlEmbedBlock({ props, blockId }: Props) {
       sandbox="allow-scripts allow-popups allow-forms allow-top-navigation-by-user-activation"
       className="w-full block border-0"
       style={{ height: `${height}px` }}
-      loading="lazy"
+      loading="eager"
     />
   )
 

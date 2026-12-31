@@ -17,7 +17,7 @@ import { ThemeProvider, useTheme } from '@/contexts/ThemeContext'
 import { BuilderSiteProvider, useBuilderSite } from '@/contexts/BuilderSiteContext'
 import AnalyticsInjector from '@/components/builder/AnalyticsInjector'
 import { useAssignedStorefrontTemplateId, useStoreSpecificAssignedTemplateId } from '@/hooks/useAssignedStorefrontTemplateId'
-import { shouldHideStoreLayoutChrome, siteHasNavShell } from '@/lib/storefrontLayoutChrome'
+import { hasRememberedBuilderShell, shouldHideStoreLayoutChrome, siteHasNavShell } from '@/lib/storefrontLayoutChrome'
 import { BuilderSiteShellChrome } from '@/components/builder/BuilderSiteShellChrome'
 import { LayoutOwnsShellProvider } from '@/contexts/LayoutOwnsShellContext'
 import { useStorefrontHeaderNav } from '@/hooks/useStorefrontHeaderNav'
@@ -480,6 +480,7 @@ function StoreContent() {
   const { builderSite } = useBuilderSite()
   const { isLoading, error, errorKind, vendorSlug: ctxSlug, isCustomDomain } = useVendor()
   const vendorSlug = (paramSlug || ctxSlug || '').trim()
+  const knownBuilderShell = hasRememberedBuilderShell(vendorSlug)
   const vendor = useEffectiveVendor()
   const { storePath } = useBranch()
   const assignedTemplateId = useAssignedStorefrontTemplateId()
@@ -545,6 +546,11 @@ function StoreContent() {
 
   // Sign-in pages must render even while catalog vendor fetch is in flight (or failed).
   if (isLoading && !isHrAuthPage) {
+    const infocomxBoot =
+      pathname === '/infocomx-technologies' || pathname.startsWith('/infocomx-technologies/')
+    if (infocomxBoot) {
+      return <div className="min-h-screen bg-white" aria-hidden="true" />
+    }
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <div className="text-center">
@@ -634,6 +640,7 @@ function StoreContent() {
     storeSpecificTemplateId,
     isBuilderPreview,
     draftCatalogEmbed,
+    knownBuilderShell,
     omitSlug: Boolean(isCustomDomain),
   })
 

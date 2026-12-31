@@ -198,6 +198,26 @@ function isShellRelativePath(rel: string): boolean {
   )
 }
 
+const BUILDER_SHELL_KEY = 'builder-shell:'
+
+export function rememberBuilderShell(vendorSlug: string | null | undefined) {
+  if (!vendorSlug) return
+  try {
+    sessionStorage.setItem(`${BUILDER_SHELL_KEY}${vendorSlug}`, '1')
+  } catch {
+    /* private mode */
+  }
+}
+
+export function hasRememberedBuilderShell(vendorSlug: string | null | undefined) {
+  if (!vendorSlug) return false
+  try {
+    return sessionStorage.getItem(`${BUILDER_SHELL_KEY}${vendorSlug}`) === '1'
+  } catch {
+    return false
+  }
+}
+
 /** Slug for builder catch-all routes (null on home or shell routes). */
 export function resolveBuilderPageSlug(
   pathname: string,
@@ -225,6 +245,7 @@ export type StoreChromeHideInput = {
   storeSpecificTemplateId: string | null
   isBuilderPreview: boolean
   draftCatalogEmbed: boolean
+  knownBuilderShell?: boolean
   /** Custom domain hosts omit /{slug} from paths. */
   omitSlug?: boolean
 }
@@ -235,6 +256,16 @@ export type StoreChromeHideInput = {
  */
 export function shouldHideStoreLayoutChrome(input: StoreChromeHideInput): boolean {
   if (input.isBuilderPreview || input.draftCatalogEmbed) return true
+
+  // A full reload refetches the builder site. Until it arrives, keep the catalog
+  // header hidden for stores we already know are builder sites.
+  if (!input.builderSite && input.knownBuilderShell) return true
+
+  // This store is a full InfocomX site. Hide the catalog header and footer
+  // on the first paint, before the builder payload arrives.
+  if (!input.builderSite && (input.vendorSlug === 'infocomx-technologies' || input.pathname.startsWith('/infocomx-technologies'))) {
+    return true
+  }
 
   const pathOpts = { omitSlug: Boolean(input.omitSlug) }
   const isHome = isStoreHomePath(input.pathname, input.storePath)
@@ -282,9 +313,11 @@ export function shouldHideStoreLayoutChrome(input: StoreChromeHideInput): boolea
     const slug = resolveBuilderPageSlug(input.pathname, input.vendorSlug, pathOpts)
     if (slug) {
       const page = findBuilderPageBySlug(site, slug)
-      // The page owns the header when it has its own nav block, OR when it will
-      // inherit the homepage's shared nav shell (see withSharedShellBlocks).
-      if (page && (pageHasNavBlock(page.blocks) || siteHasNavShell(site))) return true
+      // The embedded page already contains its own header, so the catalog nav
+      // must stay hidden on every builder page, not only pages with a nav block.
+      if (page && ((page.blocks?.length ?? 0) > 0 || pageHasNavBlock(page.blocks) || siteHasNavShell(site))) {
+        return true
+      }
     }
   }
 

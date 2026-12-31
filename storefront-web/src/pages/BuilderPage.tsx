@@ -17,7 +17,6 @@
  */
 import { useSearchParams, useParams, useNavigate, Navigate, Link } from 'react-router-dom'
 import { useEffect, useMemo, useState } from 'react'
-import { Loader2 } from 'lucide-react'
 import { useBuilderSite } from '@/contexts/BuilderSiteContext'
 import BlockRenderer from '@/components/builder/BlockRenderer'
 import CatalogStorefrontLiveHome from '@/pages/CatalogStorefrontLiveHome'
@@ -57,7 +56,10 @@ function findPage(site: PublicSite, slug: string, isHome?: boolean): PublicPage 
   if (isHome || slug === '' || slug === '/') {
     return pages.find(p => p.is_homepage) || pages[0] || null
   }
-  const normalised = slug.replace(/^\/+/, '')
+  const normalised = slug.replace(/^\/+|\/+$/g, '')
+  if (!normalised) {
+    return pages.find(p => p.is_homepage) || pages[0] || null
+  }
   return pages.find(p => p.slug === normalised) || null
 }
 
@@ -364,11 +366,7 @@ export default function BuilderPage({ slug: forcedSlug, isHome }: BuilderPagePro
   }
 
   if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    )
+    return <div className="min-h-screen bg-white" />
   }
 
   const assignedBlockTemplateId =
