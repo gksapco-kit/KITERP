@@ -838,7 +838,7 @@ function referenceGstMetaBarHtml(inv: InvData, settings: InvoiceSettings): strin
       `<span><span style="color:#4b5563">Booking No.:</span> <strong style="font-family:monospace;color:#111">${bookingRef}</strong></span>`,
     )
   }
-  return `<div class="inv-gst-meta-bar" style="display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;font-size:11px;margin-bottom:14px;padding:10px 14px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:8px">${parts.join('')}</div>`
+  return `<div class="inv-gst-meta-bar" style="display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center;font-size:9px;margin-bottom:14px;padding:8px 12px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:8px">${parts.join('')}</div>`
 }
 
 function referenceGstBillToCard(
@@ -928,38 +928,40 @@ function hideOrderRefForBooking(settings: InvoiceSettings, bookingRef: string): 
 /** Left meta panel rows: invoice no, date, due date, F.Y., PO / order ref (classic-style box). */
 function classicMetaDetailBoxHtml(inv: InvData, settings: InvoiceSettings): string {
   const rows: string[] = []
-  rows.push(`<div style="display:flex;justify-content:space-between;margin-bottom:6px">
-        <span style="color:#6b7280;font-size:11px">Invoice No.</span>
-        <span style="font-weight:700;font-family:monospace">${inv.invoice_number}</span>
+  const label = 'color:#6b7280;font-size:9px'
+  const value = 'font-size:10px'
+  rows.push(`<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px">
+        <span style="${label}">Invoice No.</span>
+        <span style="font-weight:700;font-family:monospace;${value}">${inv.invoice_number}</span>
       </div>`)
-  rows.push(`<div style="display:flex;justify-content:space-between;margin-bottom:6px">
-        <span style="color:#6b7280;font-size:11px">Date</span>
-        <span>${invoiceDisplayDate(inv)}</span>
+  rows.push(`<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px">
+        <span style="${label}">Date</span>
+        <span style="${value}">${invoiceDisplayDate(inv)}</span>
       </div>`)
   if (settings.show_due_date ?? true) {
-    rows.push(`<div style="display:flex;justify-content:space-between;margin-bottom:6px">
-        <span style="color:#6b7280;font-size:11px">Due Date</span>
-        <span>${inv.due_date ? fmtDate(inv.due_date as string) : '—'}</span>
+    rows.push(`<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px">
+        <span style="${label}">Due Date</span>
+        <span style="${value}">${inv.due_date ? fmtDate(inv.due_date as string) : '—'}</span>
       </div>`)
   }
   if ((settings.show_financial_year ?? true) && inv.financial_year) {
-    rows.push(`<div style="display:flex;justify-content:space-between;margin-bottom:6px">
-        <span style="color:#6b7280;font-size:11px">F.Y.</span>
-        <span>${inv.financial_year}</span>
+    rows.push(`<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px">
+        <span style="${label}">F.Y.</span>
+        <span style="${value}">${inv.financial_year}</span>
       </div>`)
   }
   const bookingRef = String(inv.booking_number || '').trim()
   const poRef = invoicePoOrOrderRef(inv)
   if ((settings.show_order_number ?? true) && poRef && !hideOrderRefForBooking(settings, bookingRef)) {
-    rows.push(`<div style="display:flex;justify-content:space-between">
-        <span style="color:#6b7280;font-size:11px">${orderRefMetaLabel(settings)}</span>
-        <span style="font-family:monospace;font-weight:600">${poRef}</span>
+    rows.push(`<div style="display:flex;justify-content:space-between;align-items:baseline">
+        <span style="${label}">${orderRefMetaLabel(settings)}</span>
+        <span style="font-family:monospace;font-weight:600;${value}">${poRef}</span>
       </div>`)
   }
   if ((settings.show_booking_number ?? true) && bookingRef) {
-    rows.push(`<div style="display:flex;justify-content:space-between">
-        <span style="color:#6b7280;font-size:11px">Booking No.</span>
-        <span style="font-family:monospace;font-weight:600">${bookingRef}</span>
+    rows.push(`<div style="display:flex;justify-content:space-between;align-items:baseline">
+        <span style="${label}">Booking No.</span>
+        <span style="font-family:monospace;font-weight:600;${value}">${bookingRef}</span>
       </div>`)
   }
   return rows.join('')
@@ -1760,6 +1762,31 @@ function panNumberLine(pan: string, extraClass = '', textAlign?: 'left' | 'cente
   return `<div class="${cls}" style="font-size:10px;color:#6b7280;margin-top:2px;${align}">PAN Number: ${pan}</div>`
 }
 
+function vendorPhoneHtml(phone: string): string {
+  return `<span class="inv-vendor-phone" style="white-space:nowrap">Mobile: ${phone}</span>`
+}
+
+function vendorEmailHtml(email: string): string {
+  const safe = email.replace(/"/g, '&quot;')
+  return `<span class="inv-vendor-email" style="white-space:nowrap">Email: <a href="mailto:${safe}" style="color:inherit">${email}</a></span>`
+}
+
+function vendorPhoneEmailRow(
+  phone: string,
+  email: string,
+  metaColor = '#6b7280',
+  center = false,
+): string {
+  const items: string[] = []
+  if (phone) items.push(vendorPhoneHtml(phone))
+  if (email) items.push(vendorEmailHtml(email))
+  if (!items.length) return ''
+  const align = center
+    ? 'justify-content:center;text-align:center;'
+    : 'justify-content:flex-start;text-align:left;'
+  return `<div class="inv-vendor-contact-row" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;font-size:10px;color:${metaColor};margin-top:2px;${align}">${items.join('')}</div>`
+}
+
 /** Vendor name, address, GSTIN/PAN — centered in the header bar (logo and title stay left/right). */
 function vendorHeaderMetaCentered(inv: InvData, settings: InvoiceSettings, addr: string, metaColor = '#6b7280'): string {
   const parts: string[] = []
@@ -1774,12 +1801,10 @@ function vendorHeaderMetaCentered(inv: InvData, settings: InvoiceSettings, addr:
       `<div class="inv-vendor-address" style="font-size:10px;color:${metaColor};margin-top:4px;line-height:1.5;text-align:center">${addr}</div>`,
     )
   }
-  const vendorPhone = String(inv.vendor_phone || '').trim()
-  if ((settings.show_vendor_phone ?? false) && vendorPhone) {
-    parts.push(
-      `<div class="inv-vendor-phone" style="font-size:10px;color:${metaColor};margin-top:2px;text-align:center">Mobile: ${vendorPhone}</div>`,
-    )
-  }
+  const vendorPhone = (settings.show_vendor_phone ?? false) ? String(inv.vendor_phone || '').trim() : ''
+  const vendorEmail = (settings.show_vendor_email ?? false) ? String(inv.vendor_email || '').trim() : ''
+  const contactRow = vendorPhoneEmailRow(vendorPhone, vendorEmail, metaColor, true)
+  if (contactRow) parts.push(contactRow)
   const taxRow: string[] = []
   if (settings.show_gstin && inv.vendor_gstin) {
     taxRow.push(`<span class="inv-vendor-gstin" style="white-space:nowrap">GSTIN: ${inv.vendor_gstin}</span>`)
@@ -1792,12 +1817,6 @@ function vendorHeaderMetaCentered(inv: InvData, settings: InvoiceSettings, addr:
   if (taxRow.length) {
     parts.push(
       `<div style="display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 16px;font-size:10px;color:${metaColor};margin-top:4px;text-align:center">${taxRow.join('')}</div>`,
-    )
-  }
-  const vendorEmail = String(inv.vendor_email || '').trim()
-  if ((settings.show_vendor_email ?? false) && vendorEmail) {
-    parts.push(
-      `<div class="inv-vendor-email" style="font-size:10px;color:${metaColor};margin-top:2px;text-align:center">Email: <a href="mailto:${vendorEmail.replace(/"/g, '&quot;')}" style="color:inherit">${vendorEmail}</a></div>`,
     )
   }
   if (!parts.length) return ''
@@ -1827,34 +1846,39 @@ function injectIndianTaxIdentityExtras(html: string, settings: InvoiceSettings, 
   }
 
   const vendorEmail = String(inv.vendor_email || '').trim()
-  if ((settings.show_vendor_email ?? false) && vendorEmail && !out.includes('inv-vendor-email')) {
-    const emailLine = `<div class="inv-vendor-email" style="font-size:10px;color:#6b7280;margin-top:2px">Email: <a href="mailto:${vendorEmail.replace(/"/g, '&quot;')}" style="color:inherit">${vendorEmail}</a></div>`
-    if (out.includes('inv-vendor-phone')) {
-      out = out.replace(/(<div class="inv-vendor-phone"[^>]*>[\s\S]*?<\/div>)/, `$1\n${emailLine}`)
-    } else if (out.includes('inv-vendor-pan')) {
-      out = out.replace(/(<div class="inv-pan-line inv-vendor-pan"[^>]*>[\s\S]*?<\/div>)/, `$1\n${emailLine}`)
-    } else {
-      let n = 0
-      out = out.replace(/(<div[^>]*>GSTIN:\s*[^<]*<\/div>)/g, (m) => {
-        n += 1
-        return n === 1 ? `${m}\n${emailLine}` : m
-      })
-    }
-  }
-
   const vendorPhone = String(inv.vendor_phone || '').trim()
-  if ((settings.show_vendor_phone ?? false) && vendorPhone && !out.includes('inv-vendor-phone')) {
-    const phoneLine = `<div class="inv-vendor-phone" style="font-size:10px;color:#6b7280;margin-top:2px">Mobile: ${vendorPhone}</div>`
-    if (out.includes('inv-vendor-pan')) {
-      out = out.replace(/(<div class="inv-pan-line inv-vendor-pan"[^>]*>[\s\S]*?<\/div>)/, `$1\n${phoneLine}`)
+  const wantEmail = (settings.show_vendor_email ?? false) && vendorEmail && !out.includes('inv-vendor-email')
+  const wantPhone = (settings.show_vendor_phone ?? false) && vendorPhone && !out.includes('inv-vendor-phone')
+  if (wantEmail || wantPhone) {
+    const contactRow = vendorPhoneEmailRow(
+      wantPhone ? vendorPhone : '',
+      wantEmail ? vendorEmail : '',
+    )
+    if (out.includes('inv-vendor-contact-row') && (wantEmail || wantPhone)) {
+      out = out.replace(
+        /(<div class="inv-vendor-contact-row"[^>]*>)([\s\S]*?)(<\/div>)/,
+        (_, open, inner, close) => `${open}${inner}${wantPhone ? vendorPhoneHtml(vendorPhone) : ''}${wantEmail ? vendorEmailHtml(vendorEmail) : ''}${close}`,
+      )
+    } else if (out.includes('inv-vendor-phone') && wantEmail && !wantPhone) {
+      out = out.replace(
+        /(<div class="inv-vendor-phone"[^>]*>[\s\S]*?<\/div>)/,
+        `<div class="inv-vendor-contact-row" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;font-size:10px;color:#6b7280;margin-top:2px">$1${vendorEmailHtml(vendorEmail)}</div>`,
+      )
+    } else if (out.includes('inv-vendor-email') && wantPhone && !wantEmail) {
+      out = out.replace(
+        /(<div class="inv-vendor-email"[^>]*>[\s\S]*?<\/div>)/,
+        `<div class="inv-vendor-contact-row" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;font-size:10px;color:#6b7280;margin-top:2px">${vendorPhoneHtml(vendorPhone)}$1</div>`,
+      )
+    } else if (out.includes('inv-vendor-pan')) {
+      out = out.replace(/(<div class="inv-pan-line inv-vendor-pan"[^>]*>[\s\S]*?<\/div>)/, `$1\n${contactRow}`)
     } else {
       let n = 0
       out = out.replace(/(<div[^>]*>GSTIN:\s*[^<]*<\/div>)/g, (m) => {
         n += 1
-        return n === 1 ? `${m}\n${phoneLine}` : m
+        return n === 1 ? `${m}\n${contactRow}` : m
       })
-      if (!out.includes('inv-vendor-phone')) {
-        const header = tryInjectInMarkedSection(out, 'header', c => injectAfterVendorContact(c, phoneLine))
+      if (wantPhone && !out.includes('inv-vendor-phone')) {
+        const header = tryInjectInMarkedSection(out, 'header', c => injectAfterVendorContact(c, contactRow))
         if (header) out = header
       }
     }
@@ -2080,8 +2104,8 @@ function invoiceTableHead(
     ? `<tr style="background:${color};color:#fff">`
     : `<tr style="border-bottom:2px solid ${color}">`
   const th = filled
-    ? `padding:${cellPad};font-size:10px;font-weight:600;white-space:nowrap;text-transform:uppercase;letter-spacing:.04em`
-    : `padding:${cellPad};font-size:10px;font-weight:600;white-space:nowrap;color:${color}`
+    ? `padding:${cellPad};font-size:9px;font-weight:600;white-space:nowrap;text-transform:uppercase;letter-spacing:.04em`
+    : `padding:${cellPad};font-size:9px;font-weight:600;white-space:nowrap;color:${color}`
   return `${tr}${invoiceTableHeadCells(settings, th, headOpts)}
   </tr>`
 }
@@ -2108,7 +2132,7 @@ function invoiceItemsSection(
     const qtySum = items.reduce((s, it) => s + Number(it.qty || it.quantity || 0), 0)
     const taxSum = items.reduce((s, it) => s + Number(it.cgst_amt || 0) + Number(it.sgst_amt || 0) + Number(it.igst_amt || 0), 0)
     const amtSum = items.reduce((s, it) => s + lineItemAmount(it, settings), 0)
-    const td = `padding:${cellPad};font-size:10px;font-weight:600;background:#f3f4f6;border-top:2px solid #111`
+    const td = `padding:${cellPad};font-size:9px;font-weight:600;background:#f3f4f6;border-top:2px solid #111`
     const discCell = showDiscountColumn(settings) ? `<td style="${td};text-align:right">—</td>` : ''
     footer = `<tr>
       <td colspan="${colsBeforeQty}" style="${td};text-align:left;text-transform:uppercase;letter-spacing:.04em">Subtotal</td>
@@ -2141,7 +2165,7 @@ function itemThumb(it: InvData): string {
 function itemRows(items: InvData[], settings: InvoiceSettings, color: string, cellPad = INV_TABLE_CELL_PAD): string {
   const showImg = settings.show_product_images
   const showDiscCol = showDiscountColumn(settings)
-  const td = `padding:${cellPad};border-bottom:1px solid #e5e7eb;vertical-align:top`
+  const td = `padding:${cellPad};border-bottom:1px solid #e5e7eb;vertical-align:top;font-size:10px`
   return items.map((it, i) => {
     const qty   = Number(it.qty || it.quantity || 0)
     const rate  = Number(it.rate || it.price || 0)
@@ -2214,7 +2238,7 @@ function showAmountInWordsEnabled(settings: InvoiceSettings): boolean {
 function amountInWordsTotalsRowHtml(settings: InvoiceSettings, total: number): string {
   if (!showAmountInWordsEnabled(settings) || total <= 0) return ''
   const words = numToWords(total, settings)
-  return `<tr class="inv-amount-in-words"><td colspan="2" style="padding:8px 10px 2px;text-align:right;font-size:10px;color:#374151;line-height:1.5;word-wrap:break-word;border-top:1px dashed #e5e7eb">${words}</td></tr>`
+  return `<tr class="inv-amount-in-words"><td colspan="2" style="padding:6px 8px 2px;text-align:right;font-size:9px;color:#374151;line-height:1.45;word-wrap:break-word;border-top:1px dashed #e5e7eb">${words}</td></tr>`
 }
 
 function totalsTable(inv: InvData, settings: InvoiceSettings, widthPx = 280, extraTableStyle = ''): string {
@@ -2251,8 +2275,8 @@ function totalsBlock(inv: InvData, settings: InvoiceSettings): string {
   const cgstRowLabel = cgstPct > 0 ? `${cgstLabel} @${cgstPct}%` : cgstLabel
   const sgstRowLabel = sgstPct > 0 ? `${sgstLabel} @${sgstPct}%` : sgstLabel
   // Labels left / values right keeps the totals block tight on the right edge of the page.
-  const lbl = 'padding:5px 12px 5px 10px;text-align:left;color:#6b7280;white-space:nowrap'
-  const val = 'padding:5px 10px;text-align:right;white-space:nowrap;width:1%'
+  const lbl = 'padding:4px 10px 4px 8px;text-align:left;color:#6b7280;white-space:nowrap;font-size:10px'
+  const val = 'padding:4px 8px;text-align:right;white-space:nowrap;width:1%;font-size:10px'
 
   const totalLabel = settings.total_amount_label || 'Total'
   const showSubtotalRow = settings.show_totals_subtotal !== false
@@ -2270,9 +2294,9 @@ function totalsBlock(inv: InvData, settings: InvoiceSettings): string {
     ${settings.show_tax_breakdown && igst > 0 ? `<tr><td style="${lbl}">${igstLabel}</td><td style="${val}">${fmt(igst)}</td></tr>` : ''}
     ${!settings.show_tax_breakdown && tax > 0 ? `<tr><td style="${lbl}">${taxLabel}</td><td style="${val}">${fmt(tax)}</td></tr>` : ''}
     ${settings.show_round_off !== false && round !== 0 ? `<tr><td style="${lbl}">Round Off</td><td style="${val}">${fmt(round)}</td></tr>` : ''}
-    <tr style="font-weight:700;font-size:14px;border-top:2px solid #111">
-      <td style="padding:8px 12px 8px 10px;text-align:left;white-space:nowrap">${totalLabel}</td>
-      <td style="padding:8px 10px;text-align:right;white-space:nowrap;width:1%">${fmt(total)}</td>
+    <tr style="font-weight:700;font-size:12px;border-top:2px solid #111">
+      <td style="padding:6px 10px 6px 8px;text-align:left;white-space:nowrap">${totalLabel}</td>
+      <td style="padding:6px 8px;text-align:right;white-space:nowrap;width:1%">${fmt(total)}</td>
     </tr>
     ${showPaid ? `<tr><td style="${lbl}">${settings.amount_paid_label || 'Amount Paid'}</td><td style="${val}">${fmt(paid)}</td></tr>` : ''}
     ${showPaid ? wordsRow : ''}
@@ -2530,8 +2554,8 @@ ${sec('header', `
     <div style="display:flex;align-items:flex-start;gap:16px;flex:0 0 auto">
       ${qrBlockHeader(settings)}
       <div style="text-align:right">
-        <div style="font-size:22px;font-weight:800;color:${color};letter-spacing:2px">TAX INVOICE</div>
-        ${(settings.show_copy_label ?? true) ? '<div style="font-size:9px;color:#9ca3af;margin-top:2px">ORIGINAL FOR RECIPIENT</div>' : ''}
+        <div style="font-size:15px;font-weight:800;color:${color};letter-spacing:1px">TAX INVOICE</div>
+        ${(settings.show_copy_label ?? true) ? '<div style="font-size:8px;color:#9ca3af;margin-top:2px">ORIGINAL FOR RECIPIENT</div>' : ''}
         ${(settings.show_booking_number ?? true) && inv.booking_number ? `<div style="font-size:10px;color:#6b7280;margin-top:4px;font-family:monospace">Booking: ${inv.booking_number}</div>` : ''}
       </div>
     </div>
@@ -4034,7 +4058,7 @@ function taxcomplianceTemplate(inv: InvData, settings: InvoiceSettings, backendA
   const logoUrl = resolveLogoUrl(settings, inv, backendApiBase)
   const itemLabel = settings.items_section_label || 'SERVICES'
   const bankHtml = bankBlock(settings, 'card')
-  const totalsHtml = totalsTable(inv, settings, 300, 'font-size:11px')
+  const totalsHtml = totalsTable(inv, settings, 300, 'font-size:10px')
   const footerGrid = bankHtml
     ? `<div style="display:grid;grid-template-columns:1fr minmax(280px,auto);gap:24px;align-items:flex-start;margin-bottom:4px">
         <div>${bankHtml}</div>
@@ -4058,8 +4082,8 @@ ${sec('header', `
     <div style="flex:0 0 auto">${logoHeaderSlot(logoUrl, 'height:64px;max-width:120px', settings, 120, 64)}</div>
     ${vendorHeaderMetaCentered(inv, settings, addr, '#4b5563')}
     <div style="text-align:right;min-width:150px;flex-shrink:0">
-      <div style="font-size:20px;font-weight:800;color:${accent};letter-spacing:.5px">TAX INVOICE</div>
-      ${(settings.show_copy_label ?? true) ? '<div style="font-size:9px;color:#9ca3af;margin-top:4px;text-transform:uppercase;letter-spacing:.08em">Original for recipient</div>' : ''}
+      <div style="font-size:15px;font-weight:800;color:${accent};letter-spacing:.4px">TAX INVOICE</div>
+      ${(settings.show_copy_label ?? true) ? '<div style="font-size:8px;color:#9ca3af;margin-top:3px;text-transform:uppercase;letter-spacing:.08em">Original for recipient</div>' : ''}
     </div>
   </div>`)}
 ${sec('meta', `

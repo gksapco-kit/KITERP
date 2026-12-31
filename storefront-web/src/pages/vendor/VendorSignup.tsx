@@ -511,7 +511,9 @@ export default function VendorSignup() {
                     <p className="mt-1 text-sm text-emerald-700">
                       Selected plan:{' '}
                       <span className="font-semibold capitalize">{selectedPlanSlug}</span>
-                      {' '}— you&apos;ll complete Razorpay payment after signup.
+                      {selectedPlanSlug === 'starter'
+                        ? ' — this plan is free.'
+                        : " — you'll complete Razorpay payment after signup."}
                     </p>
                   ) : null}
                   <p className="mt-0.5 text-xs text-slate-500">Fill in the details below to get started.</p>

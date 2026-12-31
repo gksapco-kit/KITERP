@@ -66,8 +66,8 @@ export function usePublicSaasPlans() {
       rawPrice == null || (typeof rawPrice === 'string' && rawPrice.trim() === '')
         ? NaN
         : Number(rawPrice)
-    // A missing or zero live price must never replace the listed plan price (e.g. ₹199 -> ₹0).
-    const price = Number.isFinite(parsed) && parsed > 0 ? parsed : fallback.priceMonthly
+    // Keep a listed fallback only when the live price is missing or invalid. ₹0 is a real plan price.
+    const price = Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback.priceMonthly
     return {
       ...fallback,
       name: live.name?.trim() || fallback.name,
@@ -84,7 +84,7 @@ export function usePublicSaasPlans() {
   })
 
   const priced = [...plans].sort((a, b) => a.priceMonthly - b.priceMonthly)
-  const fromPrice = priced[0]?.priceMonthly ?? 199
+  const fromPrice = priced[0]?.priceMonthly ?? 0
   const toPrice = priced[priced.length - 1]?.priceMonthly ?? fromPrice
 
   return {

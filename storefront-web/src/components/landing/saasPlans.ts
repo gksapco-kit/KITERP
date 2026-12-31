@@ -67,8 +67,8 @@ export const SAAS_PLANS: SaasPlan[] = [
   {
     slug: 'starter',
     name: 'Starter',
-    priceMonthly: 199,
-    priceLabel: '₹199',
+    priceMonthly: 0,
+    priceLabel: '₹0',
     blurb: 'My Kit plus any 1 app. Upgrade anytime for more modules.',
     appsLabel: 'My Kit + 1 app',
     cta: 'Start with Starter',

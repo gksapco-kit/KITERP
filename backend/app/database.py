@@ -165,7 +165,7 @@ async def ensure_vendor_integration_otp_column() -> None:
 async def ensure_vendor_saas_billing_schema() -> None:
     """
     Platform SaaS billing: max_apps on vendor_plan, billing columns on vendor,
-    and seed Starter / Growth / Professional plans (₹199 / ₹599 / ₹999).
+    and seed Starter / Growth / Professional plans (₹0 / ₹599 / ₹999).
     """
     if "postgresql" not in settings.DATABASE_URL.lower():
         return
@@ -203,7 +203,7 @@ async def ensure_vendor_saas_billing_schema() -> None:
                 (
                     gen_random_uuid(), 'Starter', 'starter',
                     'My Kit plus any 1 app. Upgrade anytime for more modules.',
-                    199, 1990, 'INR',
+                    0, 0, 'INR',
                     100, 20, 3, 2000, 1,
                     '{"custom_domain": false, "analytics": true, "api_access": false, "priority_support": false, "white_label": false, "branded_app": false, "restaurant": true, "pos": true}'::jsonb,
                     TRUE, FALSE, 10
@@ -225,6 +225,17 @@ async def ensure_vendor_saas_billing_schema() -> None:
                     TRUE, FALSE, 30
                 )
                 ON CONFLICT (slug) DO NOTHING
+                """
+            )
+        )
+        # Existing installs still have the old Starter list price; only rewrite that leftover.
+        await conn.execute(
+            text(
+                """
+                UPDATE vendor_plan
+                SET price_monthly = 0, price_yearly = 0, updated_at = now()
+                WHERE slug = 'starter'
+                  AND price_monthly = 199
                 """
             )
         )

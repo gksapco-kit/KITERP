@@ -444,7 +444,11 @@ export default function SignupWelcome() {
                 onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = SIGNUP_BRAND }}
                 onClick={() => navigate(checkoutHref, { replace: true })}
               >
-                {state.planSlug ? `Activate ${planLabel} — pay now` : 'Continue to billing'}
+                {state.planSlug === 'starter'
+                  ? `Activate ${planLabel}`
+                  : state.planSlug
+                    ? `Activate ${planLabel} — pay now`
+                    : 'Continue to billing'}
                 <ArrowRight className="ml-2 h-4 w-4" />
               </Button>
 
