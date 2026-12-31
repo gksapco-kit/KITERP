@@ -17,8 +17,9 @@ let embedSeq = 0
 function buildSrcDoc(html: string, embedId: string): string {
   return [
     '<!doctype html><html><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
     '<base target="_parent">',
-    '<style>html,body{margin:0;padding:0;}</style>',
+    '<style>html,body{margin:0;padding:0;width:100%;max-width:100%;overflow-x:hidden}img,video,svg{max-width:100%!important;height:auto}</style>',
     '</head><body>',
     html,
     '<script>(function(){',
@@ -51,8 +52,9 @@ export default function HtmlEmbedBlock({ props, blockId }: Props) {
   const isDark = layout === 'statement' || props.bg_style === 'dark'
   const isCard = layout === 'card' || props.card_style === 'elevated'
 
+  const isFullBleed = layout === 'wide' || props.max_width === 'full'
   const maxWidth =
-    layout === 'wide' || props.max_width === 'full' ? 'max-w-7xl'
+    isFullBleed ? 'max-w-none'
       : layout === 'narrow' || props.max_width === 'prose' ? 'max-w-2xl'
         : layout === 'centered' ? 'max-w-3xl'
           : layout === 'compact' ? 'max-w-3xl'
@@ -110,7 +112,7 @@ export default function HtmlEmbedBlock({ props, blockId }: Props) {
 
   return (
     <div className="w-full" style={isDark ? { background: '#0f172a' } : undefined}>
-      <section className={builderSectionContainerWithMax(maxWidth)}>
+      <section className={isFullBleed ? 'w-full max-w-none' : builderSectionContainerWithMax(maxWidth)}>
         {isCard ? (
           <div className={cn('rounded-2xl border p-4 sm:p-5 shadow-sm', shellClass)}>{body}</div>
         ) : (
