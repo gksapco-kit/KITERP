@@ -30,13 +30,12 @@
       "html::-webkit-scrollbar,body::-webkit-scrollbar{display:none;width:0;height:0}" +
       "img,video,svg{max-width:100%!important;height:auto}" +
       ".elementor-invisible{visibility:visible!important;opacity:1!important;animation:none!important}" +
-      ".elementor-hidden-mobile{display:none!important;height:0!important;min-height:0!important;overflow:hidden!important}" +
-      ".elementor-location-header{width:100%!important;max-width:100%!important}" +
+      ".elementor-location-header,.elementor-widget-n-carousel,.e-n-carousel{width:100%!important;max-width:100%!important}" +
+      "@media (max-width:767px){.elementor-hidden-mobile{display:none!important;height:0!important;min-height:0!important;overflow:hidden!important}" +
       ".elementor-location-header .e-con-boxed>.e-con-inner{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:space-between!important;width:100%!important;max-width:100%!important;gap:8px!important;padding-top:8px!important;padding-bottom:8px!important}" +
       ".elementor-location-header .e-con-full.e-child{width:auto!important;flex:0 1 auto!important;min-height:0!important;padding:0!important}" +
       ".elementor-location-header img{max-height:52px!important;width:auto!important;max-width:200px!important}" +
-      ".elementor-location-header .e-con-full.e-child:not(:has(img)):not(:has(.elementor-menu-toggle)):not(:has(.elementor-nav-menu)):not(:has(.e-n-menu)){display:none!important;height:0!important;padding:0!important}" +
-      ".elementor-widget-n-carousel,.e-n-carousel{width:100%!important;max-width:100%!important}" +
+      ".elementor-location-header .e-con-full.e-child:not(:has(img)):not(:has(.elementor-menu-toggle)):not(:has(.elementor-nav-menu)):not(:has(.e-n-menu)){display:none!important;height:0!important;padding:0!important}}" +
       "</style>" +
       '<script src="https://infocomx.com/wp-includes/js/jquery/jquery.min.js?ver=3.7.1">' +
       end +
@@ -64,13 +63,13 @@
       html +
       '<style id="ix-mobile-end">' +
       "html,body{width:100%!important;max-width:100%!important}" +
-      ".elementor-hidden-mobile{display:none!important;height:0!important;overflow:hidden!important}" +
+      ".elementor-widget-n-carousel,.e-n-carousel{width:100%!important;max-width:100%!important}" +
+      "@media (max-width:767px){.elementor-hidden-mobile{display:none!important;height:0!important;overflow:hidden!important}" +
       ".elementor-location-header .e-con-boxed>.e-con-inner{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:space-between!important;gap:8px!important}" +
       ".elementor-location-header .e-con-full.e-child{width:auto!important;flex:0 1 auto!important;padding-top:0!important;padding-bottom:0!important}" +
       ".elementor-location-header img{max-height:52px!important;width:auto!important;max-width:200px!important}" +
       ".elementor-location-header .e-con-full.e-child:not(:has(img)):not(:has(.elementor-menu-toggle)):not(:has(.elementor-nav-menu)):not(:has(.e-n-menu)){display:none!important;height:0!important;padding:0!important}" +
-      ".elementor-widget-n-carousel,.e-n-carousel{width:100%!important;max-width:100%!important}" +
-      "@media (max-width:767px){.elementor-column,.elementor-col-50,.elementor-col-33,.elementor-col-25,.elementor-col-60,.elementor-col-40{width:100%!important}}" +
+      ".elementor-column,.elementor-col-50,.elementor-col-33,.elementor-col-25,.elementor-col-60,.elementor-col-40{width:100%!important}}" +
       "</style>" +
       "<script>(function(){var WANT=" +
       w +
