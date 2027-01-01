@@ -80,8 +80,8 @@ export const SAAS_PLANS: SaasPlan[] = [
   {
     slug: 'growth',
     name: 'Growth',
-    priceMonthly: 599,
-    priceLabel: '₹599',
+    priceMonthly: 499,
+    priceLabel: '₹499',
     blurb: 'My Kit plus up to 6 apps. Best for growing teams.',
     appsLabel: 'My Kit + 6 apps',
     featured: true,

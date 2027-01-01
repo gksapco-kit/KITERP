@@ -165,7 +165,7 @@ async def ensure_vendor_integration_otp_column() -> None:
 async def ensure_vendor_saas_billing_schema() -> None:
     """
     Platform SaaS billing: max_apps on vendor_plan, billing columns on vendor,
-    and seed Starter / Growth / Professional plans (₹0 / ₹599 / ₹999).
+    and seed Starter / Growth / Professional plans (₹0 / ₹499 / ₹999).
     """
     if "postgresql" not in settings.DATABASE_URL.lower():
         return
@@ -211,7 +211,7 @@ async def ensure_vendor_saas_billing_schema() -> None:
                 (
                     gen_random_uuid(), 'Growth', 'growth',
                     'My Kit plus up to 6 apps. Best for growing teams.',
-                    599, 5990, 'INR',
+                    499, 4990, 'INR',
                     1000, 100, 10, 10000, 6,
                     '{"custom_domain": true, "analytics": true, "api_access": false, "priority_support": true, "white_label": false, "branded_app": false, "restaurant": true, "pos": true}'::jsonb,
                     TRUE, TRUE, 20
@@ -236,6 +236,17 @@ async def ensure_vendor_saas_billing_schema() -> None:
                 SET price_monthly = 0, price_yearly = 0, updated_at = now()
                 WHERE slug = 'starter'
                   AND price_monthly = 199
+                """
+            )
+        )
+        # Existing installs still have the old Growth list price; only rewrite that leftover.
+        await conn.execute(
+            text(
+                """
+                UPDATE vendor_plan
+                SET price_monthly = 499, price_yearly = 4990, updated_at = now()
+                WHERE slug = 'growth'
+                  AND price_monthly = 599
                 """
             )
         )
