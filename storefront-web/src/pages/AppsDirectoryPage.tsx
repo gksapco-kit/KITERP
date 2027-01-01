@@ -19,9 +19,9 @@ export default function AppsDirectoryPage() {
   useDocumentSeo({
     title: 'KIT ERP Apps — All Business Modules',
     description:
-      `Explore every KIT ERP module: Finance, Sales, HR, CRM, Inventory, Website, Restaurant, Production, and more. One platform, ${professionalPrice}/month.`,
+      `Explore every KIT ERP module: Finance, Sales, HR, CRM, Inventory, Website, Restaurant, Production, Rental, and more. One platform, ${professionalPrice}/month.`,
     keywords:
-      'KIT ERP apps, ERP modules, finance, sales, HR, CRM, inventory, business software India',
+      'KIT ERP apps, ERP modules, finance, sales, HR, CRM, inventory, rental, business software India',
     canonicalPath: '/apps',
     ogImage: '/favicon-192.png',
     ogImageAlt: 'KIT ERP Apps',

@@ -3,7 +3,7 @@ import { LANDING_MODULES, type LandingModule } from './landingData'
 import { moduleCampaignPath } from './moduleCampaignContent'
 import type { CSSProperties } from 'react'
 
-/** 14 modules evenly spaced on one ring. Labels fan out radially so they never overlap. */
+/** Modules evenly spaced on one ring. Labels fan out radially so they never overlap. */
 const ORBIT_MODULE_COUNT = LANDING_MODULES.length
 /** Wider ring = more arc space between neighboring app circles. */
 const ORBIT_RADIUS_PERCENT = 38

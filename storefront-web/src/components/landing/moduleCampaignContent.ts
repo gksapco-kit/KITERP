@@ -885,6 +885,77 @@ export const CAMPAIGN_BY_MODULE: Record<string, ModuleCampaignContent> = {
     ],
   },
 
+  rental: {
+    headline: 'Rent assets with',
+    highlightPhrase: 'clear availability',
+    subhead:
+      'Catalog rental assets, take bookings, track the calendar, settle returns, and report revenue — from one rental workspace.',
+    proofLine: 'Built for equipment, vehicle, and event rental teams that need bookings and stock to stay in sync.',
+    seoTitle: 'Rental Management — Bookings, Calendar & Returns | KIT ERP',
+    seoDescription:
+      'Manage rental assets, bookings, availability calendars, returns, settlements, and rental reports with KIT ERP Rental Management.',
+    seoKeywords: 'rental management software, equipment rental bookings, availability calendar, rental returns, kiterp rental',
+    benefits: [
+      {
+        icon: Gauge,
+        title: 'See what is free today',
+        body: 'The availability calendar shows booked, out, and returned assets so staff stop double-booking the same unit.',
+      },
+      {
+        icon: Zap,
+        title: 'Faster checkout and return',
+        body: 'Bookings, registration forms, and return settlements stay on one record from reservation through close-out.',
+      },
+      {
+        icon: Sparkles,
+        title: 'Revenue you can explain',
+        body: 'Rental reports roll up utilization, late returns, and collections so owners see which assets actually earn.',
+      },
+    ],
+    features: [
+      {
+        id: 'rental-assets',
+        eyebrow: 'Catalog',
+        title: 'Assets ready to',
+        accentPhrase: 'rent and track',
+        body: 'Keep each rental unit with rates, status, and location so the counter always knows what can go out.',
+        bullets: [
+          'Asset catalog with rental rates',
+          'Status for available, booked, and out',
+          'Registration forms tied to each booking',
+        ],
+        mockup: 'dashboard',
+      },
+      {
+        id: 'rental-bookings-calendar',
+        eyebrow: 'Operations',
+        title: 'Bookings that follow',
+        accentPhrase: 'the calendar',
+        body: 'Create reservations against live availability, then watch the calendar update as units leave and return.',
+        bullets: [
+          'Booking list with customer and dates',
+          'Availability calendar by asset',
+          'Filled registrations for each rental',
+        ],
+        mockup: 'split',
+        reverse: true,
+      },
+      {
+        id: 'rental-returns-reports',
+        eyebrow: 'Close-out',
+        title: 'Returns, settlements, and',
+        accentPhrase: 'rental reports',
+        body: 'Check units back in, settle deposits and damages, and review utilization without a separate spreadsheet.',
+        bullets: [
+          'Returns and settlement workflow',
+          'Late and damage charges on the booking',
+          'Rental report analytics for the period',
+        ],
+        mockup: 'form',
+      },
+    ],
+  },
+
   hr: {
     headline: 'Your people operations',
     highlightPhrase: 'in one place',

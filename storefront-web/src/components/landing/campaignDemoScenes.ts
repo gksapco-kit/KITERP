@@ -74,6 +74,9 @@ export const FEATURE_DEMO_SCENE: Record<string, CampaignDemoSceneId> = {
   'leads-contacts': 'crm',
   'pipeline-deals': 'crm',
   'tickets-campaigns': 'inbox',
+  'rental-assets': 'products',
+  'rental-bookings-calendar': 'orders',
+  'rental-returns-reports': 'analytics',
   'employee-records': 'hr',
   'attendance-leave': 'hr',
   'recruitment-payroll': 'form',
@@ -95,6 +98,7 @@ const MODULE_HERO_SCENE: Partial<Record<string, CampaignDemoSceneId>> = {
   controlling: 'analytics',
   'master-data': 'form',
   crm: 'crm',
+  rental: 'orders',
   hr: 'hr',
   system: 'settings',
 }

@@ -137,6 +137,8 @@ export function replyToLandingQuestion(
       'restaurant',
       'sales',
       'procurement',
+      'rental',
+      'rentals',
     ]) ||
     hasAny(q, MODULE_NAMES.split(' ').filter((w) => w.length > 3))
   ) {
@@ -166,7 +168,7 @@ export function replyToLandingQuestion(
 
   if (hasAny(q, ['what is', 'whats', 'about', 'kiterp', 'kit erp', 'platform', 'who are'])) {
     return (
-      'KIT ERP is a multi-vendor business platform: commerce, services, HR, CRM, finance, production, restaurant, ' +
+      'KIT ERP is a multi-vendor business platform: commerce, services, HR, CRM, finance, production, restaurant, rental, ' +
       'and a storefront/website builder — with one login.\n\n' +
       'Tagline: One Login, Yet Affordable, Scalable, ROI-Driven, and User-Friendly.'
     )

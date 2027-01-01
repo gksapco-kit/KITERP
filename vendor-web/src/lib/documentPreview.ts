@@ -134,6 +134,15 @@ img.inv-doc-qr{
   break-inside:avoid!important;
   page-break-inside:avoid!important;
   -webkit-column-break-inside:avoid!important;
+  overflow:visible!important;
+}
+.inv-doc-signature-block{padding-bottom:12px!important}
+.inv-doc-signatory-name{
+  display:block!important;
+  visibility:visible!important;
+  overflow:visible!important;
+  line-height:1.35!important;
+  min-height:14px!important;
 }
 .inv-doc-legal-footer{
   break-before:avoid!important;

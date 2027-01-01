@@ -65,6 +65,17 @@ export function readPageFontZoom(el: HTMLElement): number {
   return Number.isFinite(z) && z > 0 ? z : 1
 }
 
+/**
+ * PDF export paints inside a hidden iframe. Nodes from that document are not
+ * `instanceof HTMLElement` in the parent window, so a parent-window check skips
+ * every invoice node and the last signature line is never measured or drawn.
+ */
+function asHtmlElement(node: Node | EventTarget | null | undefined): HTMLElement | null {
+  if (!node || typeof node !== 'object') return null
+  const el = node as HTMLElement
+  return el.nodeType === 1 ? el : null
+}
+
 function removePdfExportNodes(): void {
   document.getElementById(PDF_EXPORT_WRAP_ID)?.remove()
   document.querySelectorAll(`#${PDF_EXPORT_ROOT_ID}`).forEach(el => el.remove())
@@ -82,6 +93,11 @@ html,body{
   box-sizing:border-box!important;border-radius:0!important;box-shadow:none!important;background:#fff!important;border:none!important;
 }
 .inv-doc-legal-footer{display:block!important;overflow:visible!important;visibility:visible!important}
+.inv-doc-signature-block,.inv-doc-pdf-footer-tail,.inv-doc-signatory-name{
+  overflow:visible!important;visibility:visible!important;
+}
+.inv-doc-signature-block{padding-bottom:12px!important}
+.inv-doc-signatory-name{display:block!important;line-height:1.35!important;min-height:14px!important}
 table{width:100%!important;max-width:100%!important;table-layout:fixed!important}
 th,td{white-space:normal!important;overflow-wrap:break-word!important}
 .inv-header-row{width:100%!important;max-width:100%!important}
@@ -92,12 +108,20 @@ ${INVOICE_DOC_FOOTER_IMG_CSS}
 async function waitForImagesIn(root: HTMLElement): Promise<void> {
   const imgs = Array.from(root.querySelectorAll('img'))
   await Promise.all(
-    imgs.map(img => {
-      if (img.complete) return Promise.resolve()
-      return new Promise<void>(resolve => {
-        img.onload = () => resolve()
-        img.onerror = () => resolve()
-      })
+    imgs.map(async (img) => {
+      if (!img.complete) {
+        await new Promise<void>(resolve => {
+          img.onload = () => resolve()
+          img.onerror = () => resolve()
+        })
+      }
+      if (typeof img.decode === 'function') {
+        try {
+          await img.decode()
+        } catch {
+          /* a broken image must not block export */
+        }
+      }
     }),
   )
 }
@@ -323,21 +347,21 @@ function measureContentBottomPx(root: HTMLElement): number {
   let bottom = root.scrollHeight
   const nodes = root.querySelectorAll('*')
   for (let i = 0; i < nodes.length; i += 1) {
-    const node = nodes[i]
-    if (!(node instanceof HTMLElement)) continue
+    const node = asHtmlElement(nodes[i])
+    if (!node) continue
     const rect = node.getBoundingClientRect()
     if (rect.height <= 0 && rect.width <= 0) continue
     bottom = Math.max(bottom, rect.bottom - top)
   }
-  const legal = root.querySelector('.inv-doc-legal-footer') as HTMLElement | null
-  if (legal) {
-    const lr = legal.getBoundingClientRect()
-    bottom = Math.max(bottom, lr.bottom - top + 8)
-  }
-  const doc = root.ownerDocument
-  if (doc?.body && doc.body !== root) {
-    bottom = Math.max(bottom, doc.body.scrollHeight)
-  }
+  // Keep the signatory company name and legal line inside the capture box.
+  root.querySelectorAll('.inv-doc-signature-block, .inv-doc-signatory-name, .inv-doc-pdf-footer-tail, .inv-doc-legal-footer').forEach((node) => {
+    const el = asHtmlElement(node)
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    bottom = Math.max(bottom, rect.bottom - top + 16)
+  })
+  // Do not read body.scrollHeight here. The export iframe body min-height is
+  // expanded to the last capture size, and feeding that back grows a blank page.
   return Math.ceil(bottom)
 }
 
@@ -347,8 +371,9 @@ function measureContentRightPx(root: HTMLElement): number {
   const nodes = root.querySelectorAll('*')
   for (let i = 0; i < nodes.length; i += 1) {
     const node = nodes[i]
-    if (!(node instanceof HTMLElement)) continue
-    const rect = node.getBoundingClientRect()
+    const el = asHtmlElement(node)
+    if (!el) continue
+    const rect = el.getBoundingClientRect()
     if (rect.width <= 0 && rect.height <= 0) continue
     right = Math.max(right, rect.right - left)
   }
@@ -373,7 +398,7 @@ function measurePdfCaptureSize(el: HTMLElement, fontZoom = 1): { width: number; 
     el.scrollHeight,
     el.offsetHeight,
     Math.ceil(el.getBoundingClientRect().height),
-  ) + 8
+  ) + 24
   const slice = PDF_PAGE_SLICE_PX * z
   const pages = Math.ceil(height / slice)
   const lastPage = height - (pages - 1) * slice
@@ -800,16 +825,15 @@ function rasterizeImage(img: HTMLImageElement, kind: 'signature' | 'qr' | 'other
   }
 }
 
-/** Characters a PDF editor can keep as real, editable text (WinAnsi). */
+/** Keep invoice glyphs the embedded DejaVu font can draw, including ₹. */
 function toEditablePdfText(value: string): string {
   return value
-    .replace(/\u20B9/g, 'Rs. ')
     .replace(/[\u2018\u2019\u201B]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
     .replace(/[\u2013\u2014\u2212]/g, '-')
     .replace(/\u2022/g, '-')
     .replace(/\u00A0/g, ' ')
-    .replace(/[^\u0020-\u007E\u00A0-\u00FF]/g, '')
+    .replace(/[^\u0020-\u007E\u00A0-\u00FF\u20B9]/g, '')
 }
 
 /**
@@ -818,7 +842,13 @@ function toEditablePdfText(value: string): string {
  */
 async function embedEditablePdfFont(pdf: {
   addFileToVFS: (name: string, data: string) => void
-  addFont: (file: string, id: string, style: string, encoding?: string) => string
+  addFont: (
+    file: string,
+    id: string,
+    style: string,
+    fontWeight?: string,
+    encoding?: 'Identity-H' | 'WinAnsiEncoding' | 'StandardEncoding' | 'MacRomanEncoding',
+  ) => string
 }): Promise<string> {
   try {
     const base = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/')
@@ -834,9 +864,9 @@ async function embedEditablePdfFont(pdf: {
       return binary
     }
     pdf.addFileToVFS('DejaVuSans.ttf', await readFont('DejaVuSans.ttf'))
-    pdf.addFont('DejaVuSans.ttf', 'DejaVu', 'normal', 'WinAnsiEncoding')
+    pdf.addFont('DejaVuSans.ttf', 'DejaVu', 'normal', undefined, 'Identity-H')
     pdf.addFileToVFS('DejaVuSans-Bold.ttf', await readFont('DejaVuSans-Bold.ttf'))
-    pdf.addFont('DejaVuSans-Bold.ttf', 'DejaVu', 'bold', 'WinAnsiEncoding')
+    pdf.addFont('DejaVuSans-Bold.ttf', 'DejaVu', 'bold', undefined, 'Identity-H')
     return 'DejaVu'
   } catch {
     return 'helvetica'
@@ -862,32 +892,32 @@ async function buildPlainTextPdf(
   for (let i = 1; i < pageCount; i += 1) pdf.addPage()
   let painted = 0
   root.querySelectorAll('*').forEach(node => {
-    if (!(node instanceof HTMLElement)) return
-    const tag = node.tagName
+    const el = asHtmlElement(node)
+    if (!el) return
+    const tag = el.tagName
     if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IMG' || tag === 'SVG') return
     let raw = ''
-    for (const child of Array.from(node.childNodes)) {
+    for (const child of Array.from(el.childNodes)) {
       if (child.nodeType === Node.TEXT_NODE) raw += child.textContent || ''
     }
     const text = toEditablePdfText(raw).replace(/\s+/g, ' ').trim()
     if (!text) return
-    const style = node.ownerDocument.defaultView?.getComputedStyle(node)
+    const style = el.ownerDocument.defaultView?.getComputedStyle(el)
     if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return
-    const rect = node.getBoundingClientRect()
+    const rect = el.getBoundingClientRect()
     let left = rect.left - origin.left
     let bottom = rect.bottom - origin.top
     let height = rect.height
     if (rect.width < 0.5 || rect.height < 0.5) {
       let x = 0
       let y = 0
-      let el: HTMLElement | null = node
-      while (el && el !== root) {
-        x += el.offsetLeft || 0
-        y += el.offsetTop || 0
-        const next = el.offsetParent
-        el = next instanceof HTMLElement ? next : null
+      let walk: HTMLElement | null = el
+      while (walk && walk !== root) {
+        x += walk.offsetLeft || 0
+        y += walk.offsetTop || 0
+        walk = asHtmlElement(walk.offsetParent)
       }
-      height = node.offsetHeight
+      height = el.offsetHeight
       left = x
       bottom = y + height
     }
@@ -1070,12 +1100,11 @@ async function buildSelectablePdfBlob(
         if (rect.width < 0.5 || rect.height < 0.5) {
           let x = 0
           let y = 0
-          let el: HTMLElement | null = parent
-          while (el && el !== root) {
-            x += el.offsetLeft || 0
-            y += el.offsetTop || 0
-            const next = el.offsetParent
-            el = next instanceof HTMLElement ? next : null
+          let walk: HTMLElement | null = parent
+          while (walk && walk !== root) {
+            x += walk.offsetLeft || 0
+            y += walk.offsetTop || 0
+            walk = asHtmlElement(walk.offsetParent)
           }
           left = origin.left + x
           bottom = origin.top + y + height
@@ -1248,15 +1277,16 @@ async function buildSelectablePdfBlob(
 
   const walkBoxes = (node: Node) => {
     if (node.nodeType === Node.TEXT_NODE) return
-    if (!(node instanceof HTMLElement)) return
-    const tag = node.tagName
+    const el = asHtmlElement(node)
+    if (!el) return
+    const tag = el.tagName
     if (tag === 'SCRIPT' || tag === 'STYLE') return
     if (tag === 'IMG') {
-      paintImage(node as HTMLImageElement)
+      paintImage(el as HTMLImageElement)
       return
     }
-    paintBox(node)
-    for (const child of Array.from(node.childNodes)) walkBoxes(child)
+    paintBox(el)
+    for (const child of Array.from(el.childNodes)) walkBoxes(child)
   }
 
   const walkText = (node: Node) => {
@@ -1264,10 +1294,11 @@ async function buildSelectablePdfBlob(
       paintText(node as Text)
       return
     }
-    if (!(node instanceof HTMLElement)) return
-    const tag = node.tagName
+    const el = asHtmlElement(node)
+    if (!el) return
+    const tag = el.tagName
     if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IMG') return
-    for (const child of Array.from(node.childNodes)) walkText(child)
+    for (const child of Array.from(el.childNodes)) walkText(child)
   }
 
   try {
