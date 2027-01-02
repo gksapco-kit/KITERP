@@ -26,6 +26,7 @@ import {
   Scissors, CalendarCheck,
 } from 'lucide-react'
 import { APP_SAVE_REQUEST_EVENT, dispatchAppSaveRequest } from '@/lib/appSave'
+import { KitErpBrandMark } from '@/components/KitErpBrandMark'
 import { isVendorAdminEmbed } from '@/lib/adminEmbed'
 import { FieldMappingProvider } from '@/providers/FieldMappingProvider'
 import { cn, mediaUrl, surfaceBorderClassName } from '@/lib/utils'
@@ -3678,24 +3679,14 @@ export default function DashboardLayout() {
               : 'min-w-0 flex-1 cursor-pointer p-1 -m-1 hover:bg-muted/50',
           )}
         >
-          <span
-            className={cn(
-              'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[linear-gradient(140deg,hsl(var(--primary))_0%,hsl(var(--hero-via))_45%,hsl(var(--hero-to))_100%)] text-white shadow-sm ring-1 ring-black/10',
-              showIconOnlyNav && 'lg:h-10 lg:w-10',
-            )}
-            aria-hidden
-          >
-            <Store className={cn('h-4 w-4', showIconOnlyNav && 'lg:h-5 lg:w-5')} strokeWidth={1.5} />
-          </span>
-          <span
-            className={cn(
-              'text-sm tracking-wide text-sidebar-foreground',
-              NAV_FONT_BRAND,
-              showIconOnlyNav && 'lg:hidden',
-            )}
-          >
-            KIT ERP
-          </span>
+          {showIconOnlyNav ? (
+            <>
+              <KitErpBrandMark variant="mark" className="hidden h-8 w-8 lg:block lg:h-9 lg:w-9" />
+              <KitErpBrandMark variant="wordmark" className="h-7 w-auto max-w-[9.5rem] lg:hidden" />
+            </>
+          ) : (
+            <KitErpBrandMark variant="wordmark" className="h-7 w-auto max-w-[9.5rem]" />
+          )}
         </button>
         <button
           type="button"

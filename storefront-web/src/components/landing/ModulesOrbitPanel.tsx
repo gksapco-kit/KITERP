@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { LANDING_MODULES, type LandingModule } from './landingData'
 import { moduleCampaignPath } from './moduleCampaignContent'
 import type { CSSProperties } from 'react'
+import { KitErpBrandMark } from '@/components/KitErpBrandMark'
 
 /** Modules evenly spaced on one ring. Labels fan out radially so they never overlap. */
 const ORBIT_MODULE_COUNT = LANDING_MODULES.length
@@ -26,7 +27,7 @@ function moduleOrbitStyle(module: LandingModule, angle: number, index: number): 
 function OrbitCore() {
   return (
     <div className="kiterp-orbit-core" aria-hidden>
-      <p className="kiterp-orbit-core-label">KIT ERP</p>
+      <KitErpBrandMark variant="mark" tone="light" className="kiterp-orbit-core-mark h-8 w-8 sm:h-9 sm:w-9" />
     </div>
   )
 }

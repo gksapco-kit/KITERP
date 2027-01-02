@@ -1,6 +1,7 @@
-import { Rocket, Users, BarChart3, ShieldCheck, Store } from 'lucide-react'
+import { Rocket, Users, BarChart3, ShieldCheck } from 'lucide-react'
 import { SIGNUP_BRAND, SIGNUP_BRAND_MUTED } from './signupTheme'
 import { marketingHomeUrl } from '@/lib/appUrls'
+import { KitErpBrandMark } from '@/components/KitErpBrandMark'
 
 const FEATURES = [
   { icon: Rocket, title: 'Quick Setup', desc: 'Live in under 5 minutes.' },
@@ -21,9 +22,8 @@ export function VendorSignupMarketingPanel({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {showLogo ? (
-        <a href={homeHref} className="mb-4 inline-flex shrink-0 items-center gap-2 self-start transition-opacity hover:opacity-80 xl:mb-5">
-          <Store className="h-5 w-5 xl:h-6 xl:w-6" style={{ color: SIGNUP_BRAND }} aria-hidden />
-          <span className="text-base font-bold tracking-tight text-slate-900 xl:text-lg">KIT ERP</span>
+        <a href={homeHref} className="mb-4 inline-flex shrink-0 items-center self-start transition-opacity hover:opacity-80 xl:mb-5">
+          <KitErpBrandMark variant="wordmark" tone="light" className="h-7 w-auto xl:h-8" />
         </a>
       ) : null}
 

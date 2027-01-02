@@ -57,24 +57,14 @@ export default function AuthLayout() {
       <div className="hidden lg:flex lg:h-screen lg:w-1/2 lg:shrink-0 bg-primary flex-col p-12 xl:p-14">
         <a
           href={homeHref}
-          className="inline-flex shrink-0 items-center gap-2 self-start text-white transition-opacity hover:opacity-80"
+          className="inline-flex shrink-0 items-center self-start rounded-xl bg-white px-3 py-2 shadow-sm transition-opacity hover:opacity-90"
         >
-          <KitErpBrandMark className="h-9 w-9" />
-          <AuthFlowText3d
-            display="inline"
-            text="KIT ERP"
-            mode="line"
-            playOnMount
-            className="text-base font-bold tracking-tight xl:text-lg"
-          />
+          <KitErpBrandMark variant="wordmark" tone="light" className="h-8 w-auto" />
         </a>
         <div className="flex flex-1 items-center justify-center auth-flow-hero-panel">
           <div className="mx-auto max-w-md text-center text-white">
-            <p className="text-base font-bold uppercase tracking-[0.2em] text-white sm:text-lg sm:tracking-[0.18em]">
-              <AuthFlowText3d display="inline" text="KIT ERP" mode="line" playOnMount lineDelay={0.08} />
-            </p>
-            <div className="mx-auto mt-8 flex h-[4.5rem] w-[4.5rem] items-center justify-center rounded-2xl bg-white/10 shadow-lg shadow-black/10 ring-1 ring-white/15 auth-flow-hero-icon">
-              <KitErpBrandMark className="h-14 w-14 rounded-2xl" />
+            <div className="mx-auto mt-2 inline-flex items-center justify-center rounded-2xl bg-white px-5 py-3 shadow-sm">
+              <KitErpBrandMark variant="wordmark" tone="light" className="h-12 w-auto sm:h-14" />
             </div>
             <h1 className="mt-10 text-4xl font-bold tracking-tight sm:text-5xl">
               <AuthFlowText3d text="Central Application" playOnMount lineDelay={0.35} wordStagger={0.09} />
@@ -96,14 +86,7 @@ export default function AuthLayout() {
             href={homeHref}
             className="inline-flex items-center gap-2 transition-opacity hover:opacity-80"
           >
-            <KitErpBrandMark />
-            <AuthFlowText3d
-              display="inline"
-              text="KIT ERP"
-              mode="line"
-              playOnMount
-              className="text-base font-bold text-slate-900"
-            />
+            <KitErpBrandMark variant="wordmark" className="h-7 w-auto" />
           </a>
         </header>
         <div className="flex flex-1 items-center justify-center px-4 py-6 sm:p-8 pb-[max(1.5rem,env(safe-area-inset-bottom))]">

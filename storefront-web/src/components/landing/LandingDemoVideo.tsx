@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Pause, Play, Store } from 'lucide-react'
+import { KitErpBrandMark } from '@/components/KitErpBrandMark'
 import {
   ClickSparkleLayer,
   HoverSparkleAtCursor,
@@ -131,8 +132,7 @@ function KiterpNavDemo({
       <div className="kiterp-demo-body">
         <aside className="kiterp-demo-sidebar">
           <div className="kiterp-demo-brand">
-            <Store className="w-4 h-4" />
-            <span>KIT ERP</span>
+            <KitErpBrandMark variant="wordmark" tone="dark" className="h-3.5 w-auto max-w-full" />
           </div>
           <nav className="kiterp-demo-nav">
             {KITERP_DEMO_SCENES.map((item, i) => {

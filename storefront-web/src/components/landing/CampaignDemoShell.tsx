@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { Store } from 'lucide-react'
 import type { CampaignDemoSceneId } from './campaignDemoScenes'
+import { KitErpBrandMark } from '@/components/KitErpBrandMark'
 import { getSceneNavConfig, type CampaignDemoLayoutKind } from './campaignDemoScenes'
 import type { LandingModule } from './landingData'
 
@@ -30,8 +30,7 @@ function SidebarNav({
   return (
     <aside className="kiterp-campaign-demo-sidebar">
       <div className="kiterp-demo-brand">
-        <Store className="w-3.5 h-3.5" />
-        <span>KIT ERP</span>
+        <KitErpBrandMark variant="wordmark" tone="dark" className="h-3 w-auto max-w-full" />
       </div>
       <nav className="kiterp-campaign-demo-nav">
         {items.map((item) => (

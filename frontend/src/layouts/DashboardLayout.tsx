@@ -28,6 +28,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { cn, mediaUrl } from '@/lib/utils'
+import { KitErpBrandMark } from '@/components/KitErpBrandMark'
 import { useLogout } from '@/hooks/useAuth'
 import { useAuthStore } from '@/stores/authStore'
 import {
@@ -474,8 +475,14 @@ export default function DashboardLayout() {
           {/* Logo — h-14 matches HR Management toolbar and mobile header */}
           <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-gray-200 px-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-2">
-              <Store className="h-5 w-5 shrink-0 text-primary" />
-              <span className="truncate text-sm font-bold text-gray-900">{displayName}</span>
+              {isAdmin ? (
+                <KitErpBrandMark variant="wordmark" tone="light" className="h-7 w-auto" />
+              ) : (
+                <>
+                  <Store className="h-5 w-5 shrink-0 text-primary" />
+                  <span className="truncate text-sm font-bold text-gray-900">{displayName}</span>
+                </>
+              )}
             </div>
             <button
               type="button"
@@ -561,7 +568,11 @@ export default function DashboardLayout() {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-gray-900">{displayName}</span>
+          {isAdmin ? (
+            <KitErpBrandMark variant="wordmark" tone="light" className="h-6 w-auto min-w-0 flex-1" />
+          ) : (
+            <span className="min-w-0 flex-1 truncate text-sm font-semibold text-gray-900">{displayName}</span>
+          )}
           <ProfileAvatar user={user} className="h-8 w-8 shadow-sm ring-1 ring-black/5" textClassName="text-xs font-bold" />
         </header>
 

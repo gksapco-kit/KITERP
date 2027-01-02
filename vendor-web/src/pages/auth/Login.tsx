@@ -220,14 +220,7 @@ export default function Login() {
     <Card className="w-full shadow-lg shadow-black/5 dark:shadow-black/40">
       <CardHeader className="space-y-3 px-5 pt-[1.2475rem] pb-[0.65625rem] text-center">
         <div className="flex flex-col items-center gap-2">
-          <KitErpBrandMark className="h-10 w-10" />
-          <AuthFlowText3d
-            display="inline"
-            text="KIT ERP"
-            mode="line"
-            playOnMount
-            className="text-sm font-bold tracking-wide text-foreground"
-          />
+          <KitErpBrandMark variant="wordmark" className="h-8 w-auto" />
         </div>
         <div className="space-y-0.5">
           <CardTitle className="text-xl font-bold tracking-tight text-foreground">

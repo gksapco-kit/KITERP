@@ -1,7 +1,7 @@
-import { Store } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { vendorAppUrl } from '@/lib/appUrls'
 import { VENDOR_SIGNUP_PATH } from '@/lib/vendorSignupPaths'
+import { KitErpBrandMark } from '@/components/KitErpBrandMark'
 
 type Props = { variant?: 'home' | 'campaign' }
 
@@ -19,12 +19,7 @@ export function LandingHeader({ variant = 'home' }: Props) {
             to="/"
             className="group flex min-w-0 items-center gap-2 sm:gap-2.5 shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#64C3A0]/40"
           >
-            <span className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-[linear-gradient(145deg,#7dceb0,#64C3A0)] text-white shadow-sm shadow-[#64C3A0]/30 ring-1 ring-white/40 transition group-hover:scale-[1.03]">
-              <Store className="w-4 h-4 sm:w-[18px] sm:h-[18px]" strokeWidth={2.25} />
-            </span>
-            <span className="kiterp-landing-brand font-bold text-base sm:text-[17px] tracking-tight">
-              KIT <span className="kiterp-landing-brand-accent">ERP</span>
-            </span>
+            <KitErpBrandMark variant="wordmark" tone="light" className="h-7 w-auto sm:h-8" />
           </Link>
 
           <nav className="kiterp-landing-nav hidden md:flex items-center gap-1 text-sm font-medium" aria-label="Primary">

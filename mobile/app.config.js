@@ -65,9 +65,9 @@ module.exports = () => ({
     scheme,
     userInterfaceStyle: "light",
     splash: {
-      image: icon,
+      image: VENDOR_SLUG ? icon : "./assets/splash.png",
       resizeMode: "contain",
-      backgroundColor: splashColor,
+      backgroundColor: VENDOR_SLUG ? splashColor : "#FFFFFF",
     },
     assetBundlePatterns: ["**/*"],
     ios: {
@@ -77,7 +77,7 @@ module.exports = () => ({
     android: {
       adaptiveIcon: {
         foregroundImage: adaptiveIconForeground,
-        backgroundColor: splashColor,
+        backgroundColor: VENDOR_SLUG ? splashColor : "#FFFFFF",
       },
       package: androidPackage,
       // Allow http:// storefront/API during local branded-app testing
@@ -86,7 +86,7 @@ module.exports = () => ({
     web: {
       bundler: "metro",
       output: "single",
-      favicon: icon,
+      favicon: VENDOR_SLUG ? icon : "./assets/favicon.png",
     },
     plugins: [
       "expo-router",

@@ -1,7 +1,7 @@
 import { publicAsset } from '@/lib/publicAsset'
 
 /** Bump when favicon artwork changes so browsers reload the tab icon. */
-export const APP_FAVICON_VERSION = '8'
+export const APP_FAVICON_VERSION = '9'
 
 export const APP_FAVICON_URL = publicAsset(`favicon.png?v=${APP_FAVICON_VERSION}`)
 export const APP_FAVICON_32_URL = publicAsset(`favicon-32.png?v=${APP_FAVICON_VERSION}`)

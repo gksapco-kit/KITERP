@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { Store, Loader2, ShieldCheck, MailCheck, ArrowRight, CheckCircle2 } from 'lucide-react'
+import { Loader2, ShieldCheck, MailCheck, ArrowRight, CheckCircle2 } from 'lucide-react'
+import { KitErpBrandMark } from '@/components/KitErpBrandMark'
 import axios from 'axios'
 import { buildVendorWelcomeUrl, vendorAppUrl } from '@/lib/appUrls'
 import { VENDOR_SIGNUP_PATH, VENDOR_VERIFY_EMAIL_PATH } from '@/lib/vendorSignupPaths'
@@ -115,9 +116,8 @@ export default function VerifyEmail() {
       {/* Header */}
       <header className="bg-white border-b">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center">
-          <a href="/" className="flex items-center gap-2">
-            <Store className="w-7 h-7 text-blue-600" />
-            <span className="font-bold text-lg text-gray-900">KIT ERP</span>
+          <a href="/" className="flex items-center">
+            <KitErpBrandMark variant="wordmark" tone="light" className="h-7 w-auto" />
           </a>
         </div>
       </header>

@@ -5,6 +5,7 @@ import { Store, ArrowRight, Mail, Check, Sparkles } from 'lucide-react'
 import { COMPANY_TYPES } from '@/data/companyTypes'
 import { cn } from '@/lib/utils'
 import { SIGNUP_BRAND } from '@/components/auth/signupTheme'
+import { KitErpBrandMark } from '@/components/KitErpBrandMark'
 
 export type SignupWelcomeState = {
   fullName?: string
@@ -346,7 +347,7 @@ export default function SignupWelcome() {
           !showModal && 'opacity-0',
         )}
       >
-        <span className="text-sm font-semibold tracking-tight text-white">KIT ERP</span>
+        <KitErpBrandMark variant="wordmark" tone="dark" className="h-6 w-auto" />
         {state.verificationHint ? (
           <HeaderEmailVerify hint={state.verificationHint} />
         ) : (

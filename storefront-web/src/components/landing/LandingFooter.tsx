@@ -1,8 +1,8 @@
-import { Store } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { vendorAppUrl, adminAppUrl } from '@/lib/appUrls'
 import { VENDOR_SIGNUP_PATH } from '@/lib/vendorSignupPaths'
 import { LandingFlowText3d } from '@/components/landing/LandingFlowText3d'
+import { KitErpBrandMark } from '@/components/KitErpBrandMark'
 
 function scrollPageToTop() {
   window.scrollTo({ top: 0, left: 0, behavior: 'smooth' })
@@ -32,8 +32,7 @@ export function LandingFooter() {
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-8 mb-10">
           <div>
             <div className="flex items-center gap-2 mb-4">
-              <Store className="w-6 h-6 text-[#64C3A0]" />
-              <LandingFlowText3d display="inline" text="KIT ERP" className="text-white font-bold" mode="line" />
+              <KitErpBrandMark variant="wordmark" tone="dark" className="h-8 w-auto" />
             </div>
             <p className="text-sm leading-relaxed">
               <LandingFlowText3d text="Multi-vendor commerce, services, HR, and storefront builder — all on one KIT ERP platform." />

@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
-import { Store } from 'lucide-react'
 import { VendorSignupMarketingPanel } from './VendorSignupMarketingPanel'
 import { SIGNUP_BRAND, SIGNUP_BRAND_HOVER, SIGNUP_BRAND_LIGHT } from './signupTheme'
+import { KitErpBrandMark } from '@/components/KitErpBrandMark'
 
 type VendorSignupShellProps = {
   children: React.ReactNode
@@ -34,9 +34,8 @@ export function VendorSignupShell({
       <div className="flex h-[100dvh] max-h-[100dvh] min-h-0 flex-1 flex-col overflow-hidden bg-white">
         <header className="shrink-0 border-b border-slate-100 px-4 py-2 sm:px-5">
           <div className="mx-auto flex max-w-xl items-center justify-between md:max-w-lg xl:max-w-xl">
-            <a href={homeHref} className="flex items-center gap-2 transition-opacity hover:opacity-80 md:hidden">
-              <Store className="h-5 w-5" style={{ color: SIGNUP_BRAND }} aria-hidden />
-              <span className="text-base font-bold text-slate-900">KIT ERP</span>
+            <a href={homeHref} className="flex items-center transition-opacity hover:opacity-80 md:hidden">
+              <KitErpBrandMark variant="wordmark" tone="light" className="h-6 w-auto" />
             </a>
             <span className="hidden md:block" aria-hidden />
             <a href={signInHref} className="text-xs sm:text-sm text-slate-600">
