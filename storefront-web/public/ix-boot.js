@@ -20,6 +20,11 @@
 
   function wrap(html) {
     var w = window.innerWidth || document.documentElement.clientWidth || 375;
+    var year = new Date().getFullYear();
+    var start = 2026;
+    html = String(html || "")
+      .replace(/(Copyright\s*(?:©|&copy;)\s*)20\d{2}(\s+to\s+)20\d{2}/gi, "$1" + start + "$2" + year)
+      .replace(/20\d{2} to 20\d{2}(\s*[-–]\s*Infocomx All Rights Reserved)/gi, start + " to " + year + "$1");
     var end = "<" + "/script>";
     return (
       '<!doctype html><html><head><meta charset="utf-8"><base target="_parent">' +

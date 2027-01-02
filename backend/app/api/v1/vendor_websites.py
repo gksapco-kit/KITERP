@@ -2177,7 +2177,7 @@ def _footer_props_standard() -> Dict[str, Any]:
             "instagram": "",
             "youtube": "",
         },
-        "copyright": "© 2026 Your Company. All rights reserved.",
+        "copyright": "© {year} Your Company. All rights reserved.",
         "footer_columns": [
             {"title": "Company", "links": ["About", "Careers", "Contact"]},
             {"title": "Product", "links": ["Features", "Pricing", "Demo"]},
@@ -2190,7 +2190,7 @@ def _footer_props_standard() -> Dict[str, Any]:
 def _footer_props_minimal() -> Dict[str, Any]:
     return {
         "minimal": True,
-        "copyright": "© 2026 Your Company. All rights reserved.",
+        "copyright": "© {year} Your Company. All rights reserved.",
         "footer_columns": [
             {"title": "Work", "links": ["Portfolio", "Services"]},
             {"title": "Studio", "links": ["About", "Contact"]},
@@ -2225,7 +2225,7 @@ SUPERMARKET_MARQUEE_TEXT = (
 def _supermarket_footer_props() -> Dict[str, Any]:
     return {
         "show_legal": True,
-        "copyright": "© 2026 NOVA Mart. Tomorrow's grocery, today.",
+        "copyright": "© {year} NOVA Mart. Tomorrow's grocery, today.",
         "footer_columns": [
             {"title": "Shop", "links": ["Fresh Produce", "Pantry", "Frozen", "Beverages"]},
             {"title": "Services", "links": ["Same-day Delivery", "Click & Collect", "Smart Lists", "Rewards"]},

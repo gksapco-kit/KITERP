@@ -3,6 +3,7 @@ import html
 import json
 import re
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 OUT = Path(r"D:\Infocomex\workSpace_KITERP\KITERP\backend\app\services\website_templates\infocomx_corporate.py")
@@ -166,7 +167,7 @@ def nav():
 
 def footer():
     return {"block_type": "footer", "props": {
-        "copyright": "Copyright © 2025 to 2026 - Infocomx All Rights Reserved.",
+        "copyright": f"Copyright © 2026 to {datetime.now().year} - Infocomx All Rights Reserved.",
         "show_social": True,
         "show_legal": True,
         "footer_columns": [

@@ -18,6 +18,7 @@ import {
   type FooterSocialPlatform,
 } from '@/kit/footer/footerSocial'
 import { formatKiterpBrandText } from '@/kit/footer/kiterpBrandText'
+import { resolveFooterCopyright } from '@/kit/footer/footerCopyright'
 import {
   buildFooterContactLinks,
   collectBusinessContactEmails,
@@ -485,7 +486,7 @@ export default function FooterBlock({ site, style, props, liveItems, blockId }: 
   }, [previewShell, previewFooterClick])
   const brandName = effectiveVendor?.display_name?.trim() || vendor?.display_name?.trim() || 'Store'
   const logoUrl = effectiveVendor?.logo_url?.trim() || vendor?.logo_url?.trim() || null
-  const copyright = (props.copyright as string) || `© ${new Date().getFullYear()} ${brandName}. All rights reserved.`
+  const copyright = resolveFooterCopyright(props.copyright as string | undefined, brandName)
   const poweredByText = resolvePoweredByText(props)
   const poweredByHref = resolvePoweredByHref(props, storePath)
   // External attribution links open in a new tab by default.

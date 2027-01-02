@@ -21,7 +21,6 @@ Conventions
 """
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote, urlencode
 
@@ -240,7 +239,7 @@ def footer() -> Dict[str, Any]:
             "Chennai, Tamil Nadu — 600017\n"
             "GSTIN: (add your GSTIN in builder)"
         ),
-        "copyright": f"© {datetime.utcnow().year} {BRAND}. All rights reserved.",
+        "copyright": f"© {{year}} {BRAND}. All rights reserved.",
         "show_legal": False, "show_social": False, "show_newsletter": True, "show_powered_by": True,
         "social_links": {"whatsapp": "", "instagram": "", "facebook": "", "youtube": ""},
         "footer_columns": [

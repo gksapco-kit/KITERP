@@ -519,7 +519,7 @@ const BLOCK_CATALOG: BlockDef[] = [
   { type: 'footer', label: 'Footer', icon: Layout, desc: 'Site footer with links and copyright', category: 'structure', defaultProps: {
     brand: '',
     description: '',
-    copyright: '? 2026 My Store. All rights reserved.',
+    copyright: '© {year} My Store. All rights reserved.',
     show_legal: true,
     show_social: true,
     show_powered_by: true,
@@ -8222,7 +8222,7 @@ function PropsEditor({
         placeholder: '<div>Custom HTML, iframes, or embed snippets</div>',
         linkable: false,
       })}
-      {p.copyright   !== undefined && block.block_type !== 'footer' && inputRow({ label: 'Copyright',     fieldKey: 'copyright',     placeholder: '? 2026 Your Company' })}
+      {p.copyright   !== undefined && block.block_type !== 'footer' && inputRow({ label: 'Copyright',     fieldKey: 'copyright',     placeholder: '© {year} Your Company' })}
     </div>
   )
 
@@ -8815,7 +8815,7 @@ function PropsEditor({
         >
           {inputRow({ label: 'Brand name', fieldKey: 'brand', placeholder: 'Your store name' })}
           {inputRow({ label: 'Description', fieldKey: 'description', multiline: true, placeholder: 'Short site description (optional)' })}
-          {inputRow({ label: 'Copyright', fieldKey: 'copyright', placeholder: '© 2026 Your Company. All rights reserved.' })}
+          {inputRow({ label: 'Copyright', fieldKey: 'copyright', placeholder: '© {year} Your Company. All rights reserved.' })}
           <p className="text-[10px] text-muted-foreground leading-snug">
             Double-click text on the footer canvas to edit inline, or use the fields above.
           </p>
