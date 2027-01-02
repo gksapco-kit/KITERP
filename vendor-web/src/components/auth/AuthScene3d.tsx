@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { motion, useReducedMotion, useSpring } from 'framer-motion'
+import { motion, useMotionTemplate, useReducedMotion, useSpring, useTransform, type MotionValue } from 'framer-motion'
 import { Boxes, Globe, Landmark, ShoppingCart, UserCheck, Users, type LucideIcon } from 'lucide-react'
 import { KitErpBrandMark } from '@/components/KitErpBrandMark'
 
-/** Floor is a 3×3 grid: modules around the hub, bar charts on the left and right corners. */
+/** Floor is a 3×3 grid: modules around the hub, a chart in front, the back corner left clear behind the logo. */
 const FLOOR = 448
-const CELL = 104
-const PITCH = 148
-const INSET = 24
+const CELL = 116
+const PITCH = 150
+const INSET = 16
 const cellStart = (i: number) => INSET + i * PITCH
-const cellCenter = (i: number) => cellStart(i) + CELL / 2
 
 /** Unscaled on-screen size of the tilted scene, used to fit it into the free space. */
 const SCENE_WIDTH = 680
@@ -17,19 +16,20 @@ const SCENE_HEIGHT = 450
 const TILT_X = 56
 const TILT_Z = -45
 
+/** Listed in the order the spotlight visits them. */
 const MODULES: { label: string; icon: LucideIcon; col: number; row: number }[] = [
-  { label: 'Finance', icon: Landmark, col: 1, row: 0 },
-  { label: 'CRM', icon: Users, col: 2, row: 0 },
+  { label: 'Sales', icon: ShoppingCart, col: 2, row: 2 },
   { label: 'Inventory', icon: Boxes, col: 0, row: 1 },
+  { label: 'Finance', icon: Landmark, col: 1, row: 0 },
   { label: 'HR', icon: UserCheck, col: 2, row: 1 },
-  { label: 'Sales', icon: ShoppingCart, col: 0, row: 2 },
+  { label: 'CRM', icon: Users, col: 0, row: 0 },
   { label: 'Websites', icon: Globe, col: 1, row: 2 },
 ]
+/** Seconds each module stays lit. The CSS keyframes assume six equal turns per loop. */
+const TURN_SECONDS = 2
 
-const CHARTS = [
-  { col: 0, row: 0, heights: [52, 78, 108] },
-  { col: 2, row: 2, heights: [44, 92, 66] },
-]
+const CHART = { col: 0, row: 2, heights: [34, 50, 42, 66] }
+const HUB_HEIGHT = 56
 
 type BlockProps = {
   width: number
@@ -55,52 +55,85 @@ function Block({ width, depth, height, tone, children }: BlockProps) {
 const at = (left: number, top: number, delay: number): CSSProperties =>
   ({ left, top, '--auth-3d-delay': `${delay}s` }) as CSSProperties
 
-function Stage() {
+/** Line on the floor from the hub to a module or the chart, drawn outward from the hub. */
+function Spoke({ col, row, children }: { col: number; row: number; children?: ReactNode }) {
+  const dx = (col - 1) * PITCH
+  const dy = (row - 1) * PITCH
+  return (
+    <div
+      className="auth-3d-spoke"
+      style={{
+        left: FLOOR / 2,
+        top: FLOOR / 2 - 2,
+        width: Math.hypot(dx, dy),
+        transform: `translateZ(1px) rotate(${Math.atan2(dy, dx)}rad)`,
+      }}
+    >
+      {children}
+    </div>
+  )
+}
+
+/** KIT ERP logo above the hub. It undoes the stage rotation, so it always faces the viewer straight on. */
+function FacingLogo({ rotateX, rotateZ }: { rotateX: MotionValue<number>; rotateZ: MotionValue<number> }) {
+  const undoX = useTransform(rotateX, (v) => -v)
+  const undoZ = useTransform(rotateZ, (v) => -v)
+  const transform = useMotionTemplate`translateZ(${HUB_HEIGHT + 4}px) rotateZ(${undoZ}deg) rotateX(${undoX}deg)`
+
+  return (
+    <motion.div className="absolute h-0 w-0" style={{ left: FLOOR / 2, top: FLOOR / 2, transformOrigin: '0 0', transform }}>
+      <div className="auth-3d-logo-drop">
+        <div className="auth-3d-logo-hover">
+          <KitErpBrandMark tone="dark" className="h-20 w-[6.25rem] max-w-none" />
+        </div>
+      </div>
+    </motion.div>
+  )
+}
+
+function Stage({ rotateX, rotateZ }: { rotateX: MotionValue<number>; rotateZ: MotionValue<number> }) {
   return (
     <>
       <div className="auth-3d absolute inset-0" style={{ transform: 'translateZ(-20px)' }}>
         <Block width={FLOOR} depth={FLOOR} height={20} tone="floor" />
       </div>
 
-      {[0, 1, 2].map((i) => (
-        <div key={i} className="auth-3d">
-          <div className="auth-3d-track" style={{ left: cellCenter(0), top: cellCenter(i) - 1, width: PITCH * 2, height: 2 }} />
-          <div className="auth-3d-track" style={{ left: cellCenter(i) - 1, top: cellCenter(0), width: 2, height: PITCH * 2 }} />
-          <div className="auth-3d-pulse auth-3d-pulse--x" style={at(cellCenter(0), cellCenter(i) - 3, i * 0.9)} />
-          <div className="auth-3d-pulse auth-3d-pulse--y" style={at(cellCenter(i) - 3, cellCenter(0), 0.5 + i * 0.9)} />
-        </div>
-      ))}
+      <Spoke col={CHART.col} row={CHART.row} />
 
-      {CHARTS.map(({ col, row, heights }, c) => (
-        <div key={c} className="auth-3d">
-          {heights.map((height, i) => {
-            const delay = 0.7 + c * 0.2 + i * 0.12
-            return (
-              <div key={i} className="auth-3d auth-3d-grow absolute" style={at(cellStart(col) + i * 36, cellStart(row) + 36, delay)}>
-                <div className="auth-3d auth-3d-bar" style={{ '--auth-3d-delay': `${c * 0.8 + i * 0.5}s` } as CSSProperties}>
-                  <Block width={28} depth={32} height={height} tone="bar" />
-                </div>
-              </div>
-            )
-          })}
+      <div className="auth-3d-ring" />
+      <div className="auth-3d-ring auth-3d-ring--late" />
+
+      {CHART.heights.map((height, i) => (
+        <div
+          key={i}
+          className="auth-3d auth-3d-grow absolute"
+          style={at(cellStart(CHART.col) + 6 + i * 27, cellStart(CHART.row) + 44, 0.7 + i * 0.12)}
+        >
+          <div className="auth-3d auth-3d-bar" style={{ '--auth-3d-delay': `${i * 0.5}s` } as CSSProperties}>
+            <Block width={20} depth={28} height={height} tone="bar" />
+          </div>
         </div>
       ))}
 
       <div className="auth-3d-shadow" style={{ left: cellStart(1), top: cellStart(1), width: CELL, height: CELL }} />
-      <div className="auth-3d auth-3d-grow absolute" style={at(cellStart(1) - 6, cellStart(1) - 6, 0.3)}>
-        <Block width={CELL + 12} depth={CELL + 12} height={56} tone="hub">
-          <KitErpBrandMark tone="dark" className="h-16 w-16" />
+      <div className="auth-3d auth-3d-grow absolute" style={at(cellStart(1), cellStart(1), 0.3)}>
+        <Block width={CELL} depth={CELL} height={HUB_HEIGHT} tone="hub">
+          <div className="auth-3d-pad" />
         </Block>
       </div>
+      <FacingLogo rotateX={rotateX} rotateZ={rotateZ} />
 
       {MODULES.map(({ label, icon: Icon, col, row }, i) => (
-        <div key={label} className="auth-3d">
+        <div key={label} className="auth-3d" style={{ '--auth-3d-turn': `${i * TURN_SECONDS}s` } as CSSProperties}>
+          <Spoke col={col} row={row}>
+            <div className="auth-3d-beam" />
+          </Spoke>
           <div className="auth-3d-shadow" style={{ left: cellStart(col), top: cellStart(row), width: CELL, height: CELL }} />
           <div className="auth-3d auth-3d-grow absolute" style={at(cellStart(col), cellStart(row), 0.5 + i * 0.09)}>
-            <div className="auth-3d auth-3d-float" style={{ '--auth-3d-delay': `${(col + row) * -0.9}s` } as CSSProperties}>
+            <div className="auth-3d auth-3d-lift">
               <Block width={CELL} depth={CELL} height={24} tone="tile">
-                <Icon className="h-8 w-8" strokeWidth={1.75} />
-                <span className="text-[0.9375rem] font-semibold leading-none">{label}</span>
+                <Icon className="h-9 w-9" strokeWidth={2} />
+                <span className="text-xl font-bold leading-none tracking-tight">{label}</span>
               </Block>
             </div>
           </div>
@@ -148,7 +181,7 @@ export function AuthScene3d({ className }: { className?: string }) {
             className="auth-3d auth-3d-stage"
             style={{ width: FLOOR, height: FLOOR, y: 14, rotateX, rotateZ }}
           >
-            <Stage />
+            <Stage rotateX={rotateX} rotateZ={rotateZ} />
           </motion.div>
         </div>
       )}
