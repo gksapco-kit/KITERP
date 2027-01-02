@@ -819,6 +819,7 @@ export interface CareerApplicationItem {
   photo_filename?: string | null
   job_posting_id?: string | null
   position_title?: string | null
+  source?: string | null
   status: string
   created_at: string | null
 }

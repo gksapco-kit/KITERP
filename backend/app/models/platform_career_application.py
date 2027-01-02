@@ -28,6 +28,7 @@ class PlatformCareerApplication(Base):
     # Optional link to an open HR job posting (Recruitment → Jobs).
     job_posting_id = Column(UUID(as_uuid=True), nullable=True, index=True)
     position_title = Column(String(200), nullable=True)
+    source = Column(String(40), nullable=True)  # Infocomx / portal / careers
     status = Column(String(20), nullable=False, default="new")  # new | reviewed | shortlisted | rejected
     ip_address = Column(String(64), nullable=True)
     user_agent = Column(Text, nullable=True)

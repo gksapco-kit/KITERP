@@ -615,7 +615,7 @@ export default function CareerApplications({ embedded = false }: { embedded?: bo
               Careers
             </h1>
             <p className="mt-0.5 text-xs text-gray-500">
-              Applications from the KIT ERP Careers page · Open roles from HR Recruitment
+              Applications from the KIT ERP Careers page and InfocomX Career · Open roles from HR Recruitment
             </p>
           </div>
         ) : null}
@@ -702,6 +702,11 @@ export default function CareerApplications({ embedded = false }: { embedded?: bo
                       >
                         {app.status}
                       </span>
+                      {app.source ? (
+                        <span className="shrink-0 rounded-full border border-orange-200 bg-orange-50 px-1.5 py-px text-[10px] font-semibold text-orange-700">
+                          {app.source}
+                        </span>
+                      ) : null}
                       {app.position_title ? (
                         <span className="inline-flex items-center gap-1 text-[11px] font-medium text-primary">
                           <Briefcase className="h-3 w-3" />

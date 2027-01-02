@@ -100,6 +100,10 @@ async def submit_website_contact_form(
 
         raw_name = (body.get("name") or "Website Visitor").strip()
         first, _, last = raw_name.partition(" ")
+        raw_source = str(body.get("source") or "").strip()
+        source_key = raw_source.lower().replace(" ", "_").replace("-", "_")
+        lead_source = "Infocomx" if source_key in {"infocomx", "infocomx_technologies"} else (raw_source[:40] or "website")
+        campaign = f"infocomx:{site.id}" if lead_source == "Infocomx" else f"website:{site.id}"
         lead = await LeadService(db).create(
             site.vendor_id,
             LeadCreate(
@@ -108,8 +112,8 @@ async def submit_website_contact_form(
                 email=(body.get("email") or None),
                 phone=(body.get("phone") or None),
                 notes=(body.get("message") or None),
-                source="website",
-                source_campaign=f"website:{site.id}",
+                source=lead_source,
+                source_campaign=campaign,
                 status="new",
                 intake_payload=payload_for_storage,
             ),

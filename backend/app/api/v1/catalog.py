@@ -52,8 +52,61 @@ _CAREER_PHOTO_TYPES = {"image/jpeg", "image/png", "image/webp"}
 _CAREER_PHOTO_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 _MAX_CAREER_PHOTO_BYTES = 5 * 1024 * 1024
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_INFOCOMX_LIVE_SITE_ID = UUID("7f31d727-f6c4-40fc-93e9-27af39ae0b5f")
+_INFOCOMX_VENDOR_SLUG = "infocomx-technologies"
 
 router = APIRouter()
+
+
+def _normalize_application_source(raw: Optional[str]) -> Optional[str]:
+    key = (raw or "").strip().lower().replace(" ", "_").replace("-", "_")
+    if key in {"infocomx", "infocomx_technologies"}:
+        return "Infocomx"
+    cleaned = (raw or "").strip()[:40]
+    return cleaned or None
+
+
+def _parse_experience_years(raw: Optional[str]) -> Optional[int]:
+    text = (raw or "").strip()
+    if not text:
+        return None
+    try:
+        year_val = int(text)
+    except ValueError:
+        match = re.search(r"\d+", text)
+        if not match:
+            raise HTTPException(status_code=400, detail="Years of experience must be a number")
+        year_val = int(match.group(0))
+    if year_val < 0 or year_val > 80:
+        raise HTTPException(status_code=400, detail="Years of experience looks invalid")
+    return year_val
+
+
+def _parse_ctc_amount(raw: Optional[str]) -> Optional[float]:
+    cleaned = re.sub(r"[^\d.]", "", (raw or "").strip())
+    if not cleaned:
+        return None
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+async def _infocomx_vendor_id(db: AsyncSession) -> Optional[UUID]:
+    from app.models.vendor import Vendor
+    from app.models.website import WebsiteSite
+    from sqlalchemy import select as sa_select
+
+    slug_id = (
+        await db.execute(sa_select(Vendor.id).where(Vendor.slug == _INFOCOMX_VENDOR_SLUG))
+    ).scalar_one_or_none()
+    if slug_id:
+        return slug_id
+    return (
+        await db.execute(
+            sa_select(WebsiteSite.vendor_id).where(WebsiteSite.id == _INFOCOMX_LIVE_SITE_ID)
+        )
+    ).scalar_one_or_none()
 
 
 def _public_form_accept(message: Optional[str] = None) -> dict:
@@ -1081,6 +1134,9 @@ async def submit_career_application(
     linkedin_url: Optional[str] = Form(None),
     cover_note: Optional[str] = Form(None),
     job_posting_id: Optional[str] = Form(None),
+    source: Optional[str] = Form(None),
+    current_ctc: Optional[str] = Form(None),
+    expected_ctc: Optional[str] = Form(None),
     cv: Optional[UploadFile] = File(None),
     photo: Optional[UploadFile] = File(None),
     db: AsyncSession = Depends(get_db),
@@ -1110,17 +1166,10 @@ async def submit_career_application(
     ][:40]
     linkedin_clean = (linkedin_url or "").strip() or None
     note_clean = (cover_note or "").strip() or None
-
-    year_val: Optional[int] = None
-    year_raw = (graduation_year or "").strip()
-    if year_raw:
-        try:
-            year_val = int(year_raw)
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Years of experience must be a number")
-        # Field stores years of experience (0–80) from the Careers form.
-        if year_val < 0 or year_val > 80:
-            raise HTTPException(status_code=400, detail="Years of experience looks invalid")
+    source_clean = _normalize_application_source(source)
+    current_ctc_val = _parse_ctc_amount(current_ctc)
+    expected_ctc_val = _parse_ctc_amount(expected_ctc)
+    year_val = _parse_experience_years(graduation_year)
 
     if linkedin_clean and not linkedin_clean.startswith(("http://", "https://")):
         linkedin_clean = f"https://{linkedin_clean}"
@@ -1210,11 +1259,50 @@ async def submit_career_application(
         photo_filename=photo_filename[:255] if photo_filename else None,
         job_posting_id=job_uuid,
         position_title=position_title,
+        source=source_clean,
         status="new",
         ip_address=ip,
         user_agent=ua,
     )
     db.add(row)
+
+    # InfocomX Career page: also land in that vendor's HR Recruitment candidates.
+    if source_clean == "Infocomx":
+        try:
+            ix_vendor_id = await _infocomx_vendor_id(db)
+            if ix_vendor_id:
+                from app.repositories.hr_recruit_repo import CandidateRepo as IxCandidateRepo
+
+                ix_repo = IxCandidateRepo(db)
+                ix_existing = None
+                for c in await ix_repo.list(ix_vendor_id, search=email_clean):
+                    if (c.email or "").strip().lower() == email_clean:
+                        ix_existing = c
+                        break
+                cand_payload = {
+                    "full_name": name[:200],
+                    "email": email_clean[:255],
+                    "phone": phone_clean[:30] if phone_clean else None,
+                    "resume_url": cv_url,
+                    "current_company": college_clean[:200] if college_clean else None,
+                    "current_designation": course_clean[:150] if course_clean else None,
+                    "total_experience_years": float(year_val) if year_val is not None else None,
+                    "current_ctc": current_ctc_val,
+                    "expected_ctc": expected_ctc_val,
+                    "location": city_clean[:200] if city_clean else None,
+                    "skills": skills_list or None,
+                    "source": "Infocomx",
+                    "notes": note_clean[:4000] if note_clean else None,
+                }
+                if ix_existing is None:
+                    await ix_repo.create(ix_vendor_id, cand_payload)
+                else:
+                    await ix_repo.update(
+                        ix_existing,
+                        {k: v for k, v in cand_payload.items() if v is not None or k == "source"},
+                    )
+        except Exception:
+            logger.exception("InfocomX HR candidate mirror failed")
 
     # Mirror into vendor HR recruitment pipeline when a job was selected.
     if job_row is not None:
@@ -1237,8 +1325,10 @@ async def submit_career_application(
                     "total_experience_years": float(year_val) if year_val is not None else None,
                     "location": city_clean[:200] if city_clean else None,
                     "skills": skills_list or None,
-                    "source": "portal",
+                    "source": source_clean or "portal",
                     "notes": note_clean[:4000] if note_clean else None,
+                    **({"current_ctc": current_ctc_val} if current_ctc_val is not None else {}),
+                    **({"expected_ctc": expected_ctc_val} if expected_ctc_val is not None else {}),
                 },
             )
         else:

@@ -39,6 +39,7 @@ const SOURCE_LABELS: Record<string, string> = {
   other: 'Other',
   manual: 'Manual',
   linkedin: 'LinkedIn',
+  infocomx: 'Infocomx',
 }
 
 function sourceLabel(source?: string | null) {
@@ -224,6 +225,7 @@ export default function PlatformCrmLeads() {
             onChange={(e) => setForm((f) => ({ ...f, source: e.target.value }))}
           >
             <option value="website">Website</option>
+            <option value="infocomx">Infocomx</option>
             <option value="talk_to_us">Talk to us</option>
             <option value="ads">Ads</option>
             <option value="referral">Referral</option>

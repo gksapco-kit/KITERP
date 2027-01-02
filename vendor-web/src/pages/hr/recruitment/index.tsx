@@ -542,6 +542,7 @@ function CandidateModal({
                     { value: 'referral', label: 'Referral' },
                     { value: 'agency', label: 'Agency' },
                     { value: 'portal', label: 'Portal' },
+                    { value: 'Infocomx', label: 'Infocomx' },
                     { value: 'other', label: 'Other' },
                   ]}
                 />

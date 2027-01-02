@@ -73,6 +73,7 @@ function sourceLabel(source?: string | null) {
     other: 'Other',
     manual: 'Manual',
     linkedin: 'LinkedIn',
+    infocomx: 'Infocomx',
   }
   return labels[key] || source || '—'
 }

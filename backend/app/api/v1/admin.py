@@ -2607,6 +2607,7 @@ async def list_career_applications(
             "photo_filename": row.photo_filename,
             "job_posting_id": str(row.job_posting_id) if getattr(row, "job_posting_id", None) else None,
             "position_title": getattr(row, "position_title", None),
+            "source": getattr(row, "source", None),
             "status": row.status,
             "created_at": row.created_at.isoformat() if row.created_at else None,
         }

@@ -4,7 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
-_ALLOWED_SOURCES = {"talk_to_us", "website", "ads", "referral", "other", "platform_contact"}
+_ALLOWED_SOURCES = {"talk_to_us", "website", "ads", "referral", "other", "platform_contact", "infocomx"}
+_INFOCOMX_SOURCE_KEYS = {"infocomx", "infocomx_technologies"}
 
 
 class StorefrontContactQueryCreate(BaseModel):
@@ -41,7 +42,9 @@ class StorefrontContactQueryCreate(BaseModel):
     def normalize_source(cls, v: Optional[str]) -> Optional[str]:
         if not v:
             return None
-        key = v.strip().lower().replace(" ", "_")
+        key = v.strip().lower().replace(" ", "_").replace("-", "_")
+        if key in _INFOCOMX_SOURCE_KEYS:
+            return "infocomx"
         return key if key in _ALLOWED_SOURCES else "talk_to_us"
 
     @model_validator(mode="after")
